@@ -1,0 +1,39 @@
+{{- define "mediapulse.payments.env" -}}
+env:
+  - name: HTTP_PORT
+    value: {{ .Values.payments.httpPort | default "8080" | quote }}
+  - name: LOG_LEVEL
+    value: {{ .Values.payments.logLevel | default "info" | quote }}
+  - name: SHUTDOWN_TIMEOUT
+    value: {{ .Values.payments.shutdownTimeout | default "10s" | quote }}
+  - name: RUN_MIGRATIONS
+    value: "false"
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: {{ .Values.payments.secretName }}
+        key: DB_PASSWORD
+  - name: DB_HOST
+    value: {{ required "Set payments.database.host" .Values.payments.database.host | quote }}
+  - name: DATABASE_URL
+    value: "postgres://{{ .Values.payments.database.user | default "payments" }}:$(DB_PASSWORD)@$(DB_HOST):5432/payments?sslmode=disable"
+{{- end }}
+
+{{- define "mediapulse.platform.env" -}}
+envFrom:
+  - secretRef:
+      name: {{ .Values.platform.secretName }}
+env:
+  - name: APP_DEBUG
+    value: "false"
+  - name: DB_CONNECTION
+    value: pgsql
+  - name: DB_HOST
+    value: {{ required "Set platform.database.host" .Values.platform.database.host | quote }}
+  - name: DB_DATABASE
+    value: platform
+  - name: DB_USERNAME
+    value: platform
+  - name: LOG_CHANNEL
+    value: stderr
+{{- end }}

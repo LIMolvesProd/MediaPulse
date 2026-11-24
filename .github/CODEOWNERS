@@ -1,0 +1,4 @@
+/services/payments/ @LIMolvesProd/maddox-rage
+/deploy/helm/mediapulse/templates/payments/ @LIMolvesProd/maddox-rage
+/deploy/helm/mediapulse/templates/migrations/payments.yaml @LIMolvesProd/maddox-rage
+/.github/workflows/payments.yml @LIMolvesProd/maddox-rage

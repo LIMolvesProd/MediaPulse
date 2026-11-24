@@ -1,0 +1,18 @@
+platform:
+  image: mediapulse-platform:local
+  pullPolicy: Never
+  secretName: platform-config
+  database:
+    host: ""
+
+payments:
+  enabled: true
+  image: mediapulse-payments:local
+  pullPolicy: Never
+  secretName: payments-config
+  httpPort: "8080"
+  logLevel: info
+  shutdownTimeout: 10s
+  database:
+    host: ""
+    user: payments

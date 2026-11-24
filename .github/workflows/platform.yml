@@ -1,0 +1,120 @@
+name: Platform CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/platform.yml'
+      - 'services/platform/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/platform
+
+jobs:
+  tests:
+    name: Tests (PostgreSQL)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      XDEBUG_MODE: 'off'
+
+    services:
+      postgres:
+        image: postgres:17.12-bookworm
+        env:
+          POSTGRES_DB: platform_test
+          POSTGRES_USER: platform_test
+          POSTGRES_PASSWORD: platform_test
+        ports:
+          - '5432'
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U platform_test -d platform_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install PHP 8.5 and PostgreSQL extension
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php8.5-cli php8.5-curl \
+            php8.5-mbstring php8.5-xml php8.5-zip php8.5-pgsql
+          sudo update-alternatives --set php /usr/bin/php8.5
+          php --version
+          php --ri pdo_pgsql
+          composer --version
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare the test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Run PHPUnit with PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DB_DATABASE: platform_test
+          DB_USERNAME: platform_test
+          DB_PASSWORD: platform_test
+        run: vendor/bin/phpunit
+
+  code-quality:
+    name: Code quality
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      XDEBUG_MODE: 'off'
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install PHP 8.5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php8.5-cli php8.5-curl \
+            php8.5-mbstring php8.5-xml php8.5-zip
+          sudo update-alternatives --set php /usr/bin/php8.5
+          php --version
+          composer --version
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Check code style with Pint
+        run: vendor/bin/pint --test
+
+      - name: Analyse Platform with PHPStan
+        run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
+
+      - name: Audit locked dependencies
+        run: composer audit --locked --no-interaction
+
+  docker-build:
+    name: Docker build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build the Platform image
+        run: docker build --tag mediapulse-platform:ci .

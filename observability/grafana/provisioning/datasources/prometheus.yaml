@@ -1,0 +1,10 @@
+apiVersion: 1
+
+datasources:
+  - name: Platform Prometheus
+    uid: platform-prometheus
+    type: prometheus
+    access: proxy
+    url: http://platform-prometheus:9090
+    isDefault: true
+    editable: false

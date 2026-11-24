@@ -1,0 +1,8 @@
+platform:
+  database:
+    # PostgreSQL Service name in the same namespace.
+    host: postgres
+
+payments:
+  database:
+    host: postgres
