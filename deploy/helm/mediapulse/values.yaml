@@ -1,0 +1,6 @@
+platform:
+  image: mediapulse-platform:local
+  pullPolicy: Never
+  secretName: platform-config
+  database:
+    host: ""
