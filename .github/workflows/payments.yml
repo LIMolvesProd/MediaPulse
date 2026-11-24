@@ -27,16 +27,17 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: services/payments/go.mod
+          go-version: "1.26.x"
           cache-dependency-path: services/payments/go.sum
 
       - name: Unit tests
         run: go test ./...
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v8
         with:
-          version: v1.62.2
+          # v2.9+ supports Go 1.26; binary must be built with Go >= go.mod version
+          version: v2.15.0
           working-directory: services/payments
 
   docker:
