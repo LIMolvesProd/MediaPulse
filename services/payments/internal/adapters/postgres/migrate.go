@@ -21,11 +21,24 @@ func RunMigrations(databaseURL string) error {
 	if err != nil {
 		return fmt.Errorf("create migrator: %w", err)
 	}
-	defer m.Close()
+	defer func() {
+		srcErr, dbErr := m.Close()
+		if err == nil {
+			switch {
+			case srcErr != nil:
+				err = fmt.Errorf("close migration source: %w", srcErr)
+			case dbErr != nil:
+				err = fmt.Errorf("close migration database: %w", dbErr)
+			}
+		}
+	}()
 
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+	if err = m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migrate up: %w", err)
 	}
+	if errors.Is(err, migrate.ErrNoChange) {
+		err = nil
+	}
 
-	return nil
+	return err
 }
