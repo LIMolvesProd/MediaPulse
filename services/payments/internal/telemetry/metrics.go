@@ -12,13 +12,13 @@ import (
 
 var (
 	httpRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "http_requests_total",
-		Help: "Total HTTP requests by handler, method, and status.",
+		Name: "payments_http_requests_total",
+		Help: "Total HTTP requests handled by payments API.",
 	}, []string{"handler", "method", "status"})
 
 	httpRequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "http_request_duration_seconds",
-		Help:    "HTTP request latency in seconds.",
+		Name:    "payments_http_request_duration_seconds",
+		Help:    "HTTP request latency in seconds for payments API.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"handler", "method"})
 )
@@ -37,7 +37,21 @@ func (w *metricsResponseWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// HTTPMetrics records request count and latency. handlerName is a low-cardinality route label (e.g. "health").
+// RouteLabel maps a path to a low-cardinality handler label.
+func RouteLabel(path string) string {
+	switch path {
+	case "/health":
+		return "health"
+	case "/ready":
+		return "ready"
+	case "/metrics":
+		return "metrics"
+	default:
+		return "other"
+	}
+}
+
+// HTTPMetrics records request count and latency for a named handler.
 func HTTPMetrics(handlerName string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

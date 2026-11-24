@@ -51,10 +51,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func metricsByPath(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.URL.Path
-		if name == "" {
-			name = "/"
-		}
-		telemetry.HTTPMetrics(name, mux).ServeHTTP(w, r)
+		telemetry.HTTPMetrics(telemetry.RouteLabel(r.URL.Path), mux).ServeHTTP(w, r)
 	})
 }
