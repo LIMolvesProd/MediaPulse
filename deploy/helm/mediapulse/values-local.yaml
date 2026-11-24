@@ -1,4 +1,8 @@
 platform:
   database:
-    # Set this to the PostgreSQL Service name in the same namespace.
-    host: ""
+    # PostgreSQL Service name in the same namespace.
+    host: postgres
+
+payments:
+  database:
+    host: postgres

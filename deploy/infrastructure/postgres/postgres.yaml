@@ -3,11 +3,14 @@ kind: ConfigMap
 metadata:
   name: postgres-init
 data:
-  create-platform.sh: |
+  create-app-databases.sh: |
     psql --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-      --set=platform_password="$PLATFORM_DB_PASSWORD" <<'SQL'
+      --set=platform_password="$PLATFORM_DB_PASSWORD" \
+      --set=payments_password="$PAYMENTS_DB_PASSWORD" <<'SQL'
     CREATE ROLE platform LOGIN PASSWORD :'platform_password';
     CREATE DATABASE platform OWNER platform;
+    CREATE ROLE payments LOGIN PASSWORD :'payments_password';
+    CREATE DATABASE payments OWNER payments;
     SQL
 ---
 apiVersion: v1
@@ -52,6 +55,11 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: platform-config
+                  key: DB_PASSWORD
+            - name: PAYMENTS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: payments-config
                   key: DB_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata

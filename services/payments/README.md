@@ -39,7 +39,12 @@ go run ./cmd/api
 
 - `GET /health` — процесс жив.
 - `GET /ready` — доступна БД (ping пула).
+- `GET /metrics` — метрики Prometheus.
 - Заголовок `X-Correlation-ID` пробрасывается или генерируется.
+
+## Kubernetes
+
+См. [docs/onboarding/local-kubernetes.md](../../docs/onboarding/local-kubernetes.md).
 
 ## Переменные окружения
 
