@@ -1,0 +1,5 @@
+extends:
+  - spec
+rules:
+  no-invalid-media-type-examples: error
+  no-invalid-parameter-examples: error
