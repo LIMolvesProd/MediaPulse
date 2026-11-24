@@ -11,7 +11,7 @@ import (
 	"mediapulse/services/payments/migrations"
 )
 
-func RunMigrations(databaseURL string) error {
+func RunMigrations(databaseURL string) (err error) {
 	source, err := iofs.New(migrations.Files, ".")
 	if err != nil {
 		return fmt.Errorf("migration source: %w", err)
@@ -23,22 +23,20 @@ func RunMigrations(databaseURL string) error {
 	}
 	defer func() {
 		srcErr, dbErr := m.Close()
-		if err == nil {
-			switch {
-			case srcErr != nil:
-				err = fmt.Errorf("close migration source: %w", srcErr)
-			case dbErr != nil:
-				err = fmt.Errorf("close migration database: %w", dbErr)
-			}
+		if err != nil {
+			return
+		}
+		switch {
+		case srcErr != nil:
+			err = fmt.Errorf("close migration source: %w", srcErr)
+		case dbErr != nil:
+			err = fmt.Errorf("close migration database: %w", dbErr)
 		}
 	}()
 
-	if err = m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return fmt.Errorf("migrate up: %w", err)
-	}
-	if errors.Is(err, migrate.ErrNoChange) {
-		err = nil
+	if upErr := m.Up(); upErr != nil && !errors.Is(upErr, migrate.ErrNoChange) {
+		return fmt.Errorf("migrate up: %w", upErr)
 	}
 
-	return err
+	return nil
 }
