@@ -1,0 +1,202 @@
+openapi: 3.1.1
+info:
+  title: MediaPulse test sources
+  version: 1.0.0
+  description: >
+    Platform polls two sources provided by the local simulator. The simulator
+    pushes individual publications from the third source to Platform.
+    Platform assigns the workspace from its source configuration.
+
+paths:
+  /sources/paged/mentions:
+    get:
+      operationId: listPagedMentions
+      summary: Read mentions by page number
+      description: Use the same limit for subsequent requests and pass the returned next_page.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of mentions in a stable order for the simulated dataset.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_page]
+                properties:
+                  items:
+                    $ref: '#/components/schemas/Publications'
+                  next_page:
+                    type: [integer, 'null']
+                    minimum: 1
+                    description: Next page number, or null at the end of the dataset.
+              examples:
+                finalPage:
+                  value:
+                    items:
+                      - external_id: post-42
+                        version: 2
+                        published_at: '2026-11-24T12:00:00+03:00'
+                        text: Edited text
+                    next_page: null
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /sources/cursor/mentions:
+    get:
+      operationId: listCursorMentions
+      summary: Read mentions by cursor
+      description: Omit the cursor to start reading. Pass next_cursor unchanged to continue.
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            minLength: 1
+          example: batch-2-token
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Batch of mentions in a stable order for the simulated dataset.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    $ref: '#/components/schemas/Publications'
+                  next_cursor:
+                    type: [string, 'null']
+                    minLength: 1
+                    description: Opaque token for the next batch, or null at the end.
+              examples:
+                firstBatch:
+                  value:
+                    items:
+                      - external_id: post-42
+                        version: 1
+                        published_at: '2026-11-24T09:00:00Z'
+                        text: A different source
+                    next_cursor: batch-2-token
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+webhooks:
+  publicationDelivered:
+    post:
+      operationId: deliverPublication
+      summary: Deliver one publication to Platform
+      description: >
+        The simulator posts to an internal URL configured for the source connection
+        in Platform. Retry the same body after a timeout or a 503 response.
+        A 400 or 409 response is terminal for that delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Publication'
+            examples:
+              publication:
+                value:
+                  external_id: post-7
+                  version: 1
+                  published_at: '2026-11-24T09:00:00Z'
+                  text: A webhook delivery
+      responses:
+        '204':
+          description: Publication accepted, including an exact repeat or a stale version.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          description: This version of the publication already has different content.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: version_conflict
+                message: The same publication version has different content.
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+  schemas:
+    Publication:
+      type: object
+      additionalProperties: false
+      required: [external_id, version, published_at, text]
+      properties:
+        external_id:
+          type: string
+          minLength: 1
+          description: Stable identifier within the source, preserved across versions.
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The source increases this number when it edits the publication.
+        published_at:
+          type: string
+          format: date-time
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,6})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'
+          description: RFC 3339 with an explicit offset and up to six fractional digits.
+        text:
+          type: string
+          minLength: 1
+    Publications:
+      type: array
+      items:
+        $ref: '#/components/schemas/Publication'
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+  responses:
+    InvalidRequest:
+      description: Invalid query parameters or request body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_request
+            message: The request does not match the contract.
+    Unavailable:
+      description: Temporary failure. The request may be retried.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: temporarily_unavailable
+            message: Try again later.
