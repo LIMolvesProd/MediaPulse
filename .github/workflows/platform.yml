@@ -2,7 +2,7 @@ name: Platform CI
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, main]
     paths:
       - '.github/workflows/platform.yml'
       - 'services/platform/**'
