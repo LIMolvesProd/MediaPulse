@@ -21,6 +21,11 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: config.ParseLogLevel(cfg.LogLevel),
 	}))
+	logger.Info("payments starting",
+		"http_port", cfg.HTTPPort,
+		"log_level", cfg.LogLevel,
+		"run_migrations", cfg.RunMigrations,
+	)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

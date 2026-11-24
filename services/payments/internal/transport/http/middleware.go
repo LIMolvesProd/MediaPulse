@@ -1,28 +1,19 @@
 package http
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
+	"mediapulse/services/payments/internal/telemetry"
 )
-
-type ctxKey string
-
-const correlationIDKey ctxKey = "correlation_id"
 
 func CorrelationID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.Header.Get("X-Correlation-ID")
-		if id == "" {
-			id = uuid.NewString()
-		}
-
-		ctx := context.WithValue(r.Context(), correlationIDKey, id)
-		w.Header().Set("X-Correlation-ID", id)
-
+		id := r.Header.Get(telemetry.CorrelationIDHeader)
+		ctx := telemetry.WithCorrelationID(r.Context(), id)
+		id = telemetry.CorrelationIDFromContext(ctx)
+		w.Header().Set(telemetry.CorrelationIDHeader, id)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -31,19 +22,23 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-
 			ww := &responseWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(ww, r)
 
-			corrID, _ := r.Context().Value(correlationIDKey).(string)
-
-			logger.Info("http request",
+			attrs := []any{
 				"method", r.Method,
 				"path", r.URL.Path,
 				"status", ww.status,
 				"duration_ms", time.Since(start).Milliseconds(),
-				"correlation_id", corrID,
-			)
+				"correlation_id", telemetry.CorrelationIDFromContext(r.Context()),
+			}
+
+			// Scrapes of /metrics are noisy at info level.
+			if r.URL.Path == "/metrics" {
+				logger.Debug("http request", attrs...)
+				return
+			}
+			logger.Info("http request", attrs...)
 		})
 	}
 }

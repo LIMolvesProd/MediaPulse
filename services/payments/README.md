@@ -1,31 +1,29 @@
 # Payments (Go)
 
-Платёжный сервис MediaPulse. Задача **1.3**: HTTP API, конфигурация, PostgreSQL, миграции, graceful shutdown, health/readiness.
+Платёжный сервис MediaPulse.
 
-## Запуск в Docker (API + БД)
+## Docker: API + БД
 
 ```powershell
 cd services/payments
 docker compose up -d --build
 ```
 
-Проверки:
-
 ```powershell
-curl http://localhost:8081/health
-curl http://localhost:8081/ready
-docker compose ps
+docker compose --profile obs up -d --build
 ```
 
-Логи API: `docker compose logs api -f`
+| URL | Назначение |
+|-----|------------|
+| http://localhost:8081/health | liveness |
+| http://localhost:8081/ready | readiness (ping БД) |
+| http://localhost:8081/metrics | Prometheus |
+| http://localhost:9090 | Prometheus UI |
+| http://localhost:3000 | Grafana (admin/admin) |
 
-Остановка: `docker compose down` (данные БД сохраняются). С удалением тома: `docker compose down -v`
+Подробнее: [docs/onboarding/local-run.md](../../docs/onboarding/local-run.md).
 
-Postgres с хоста (опционально): `localhost:5433`, пользователь/БД `payments`.
-
-## Локальный запуск Go без образа API
-
-Только БД в Docker:
+## Локально без образа API
 
 ```powershell
 docker compose up -d postgres
@@ -33,19 +31,8 @@ Copy-Item .env.example .env
 go run ./cmd/api
 ```
 
-Отдельно миграции: `go run ./cmd/migrate`
+## Эндпоинты и наблюдаемость
 
-## Эндпоинты
-
-- `GET /health` — процесс жив.
-- `GET /ready` — доступна БД (ping пула).
-- `GET /metrics` — метрики Prometheus.
-- Заголовок `X-Correlation-ID` пробрасывается или генерируется.
-
-## Kubernetes
-
-См. [docs/onboarding/local-kubernetes.md](../../docs/onboarding/local-kubernetes.md).
-
-## Переменные окружения
-
-См. [.env.example](.env.example).
+- Структурированные JSON-логи (`slog`), `X-Correlation-ID`.
+- Метрики: `payments_http_requests_total`, `payments_http_request_duration_seconds`.
+- Дашборд Grafana: **Payments HTTP**.
