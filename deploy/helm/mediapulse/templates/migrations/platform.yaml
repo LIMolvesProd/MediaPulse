@@ -1,0 +1,18 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: platform-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ .Values.platform.image | quote }}
+          imagePullPolicy: {{ .Values.platform.pullPolicy }}
+          command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
+          {{- include "mediapulse.platform.env" . | nindent 10 }}
