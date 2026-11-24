@@ -9,8 +9,6 @@ cd services/payments
 docker compose up -d --build
 ```
 
-С метриками (задача **1.7**):
-
 ```powershell
 docker compose --profile obs up -d --build
 ```
@@ -38,11 +36,3 @@ go run ./cmd/api
 - Структурированные JSON-логи (`slog`), `X-Correlation-ID`.
 - Метрики: `payments_http_requests_total`, `payments_http_request_duration_seconds`.
 - Дашборд Grafana: **Payments HTTP**.
-
-## Kubernetes
-
-[docs/onboarding/local-kubernetes.md](../../docs/onboarding/local-kubernetes.md)
-
-## Переменные
-
-См. [.env.example](.env.example).
