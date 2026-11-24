@@ -1,5 +1,0 @@
-.env
-bin/
-.git
-*.md
-docker-compose.yml

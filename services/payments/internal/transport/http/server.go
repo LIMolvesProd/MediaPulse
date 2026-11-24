@@ -13,11 +13,11 @@ type Server struct {
 	logger     *slog.Logger
 }
 
-func NewServer(port string, logger *slog.Logger, handlers *Handlers) *Server {
+func NewServer(port string, logger *slog.Logger) *Server {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /health", handlers.Health)
-	mux.HandleFunc("GET /ready", handlers.Ready)
+	mux.HandleFunc("GET /health", Health)
+	mux.HandleFunc("GET /ready", Ready)
 
 	handler := CorrelationID(RequestLogger(logger)(mux))
 
