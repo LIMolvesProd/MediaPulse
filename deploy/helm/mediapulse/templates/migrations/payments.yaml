@@ -1,0 +1,20 @@
+{{- if .Values.payments.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: payments-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ .Values.payments.image | quote }}
+          imagePullPolicy: {{ .Values.payments.pullPolicy }}
+          command: ["/app/migrate"]
+          {{- include "mediapulse.payments.env" . | nindent 10 }}
+{{- end }}

@@ -1,0 +1,49 @@
+name: payments
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "services/payments/**"
+      - "deploy/helm/mediapulse/templates/payments/**"
+      - "deploy/helm/mediapulse/templates/migrations/payments.yaml"
+      - "deploy/helm/mediapulse/templates/_helpers.tpl"
+      - ".github/workflows/payments.yml"
+  push:
+    branches: [develop]
+    paths:
+      - "services/payments/**"
+      - ".github/workflows/payments.yml"
+
+defaults:
+  run:
+    working-directory: services/payments
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/payments/go.mod
+          cache-dependency-path: services/payments/go.sum
+
+      - name: Unit tests
+        run: go test ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.62.2
+          working-directory: services/payments
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t mediapulse-payments:ci .
+        working-directory: services/payments

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"mediapulse/services/payments/internal/telemetry"
 )
 
 type Server struct {
@@ -18,8 +20,9 @@ func NewServer(port string, logger *slog.Logger, handlers *Handlers) *Server {
 
 	mux.HandleFunc("GET /health", handlers.Health)
 	mux.HandleFunc("GET /ready", handlers.Ready)
+	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 
-	handler := CorrelationID(RequestLogger(logger)(mux))
+	handler := CorrelationID(RequestLogger(logger)(metricsByPath(mux)))
 
 	return &Server{
 		httpServer: &http.Server{
@@ -44,4 +47,14 @@ func (s *Server) Start() error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.logger.Info("shutting down http server")
 	return s.httpServer.Shutdown(ctx)
+}
+
+func metricsByPath(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Path
+		if name == "" {
+			name = "/"
+		}
+		telemetry.HTTPMetrics(name, mux).ServeHTTP(w, r)
+	})
 }
