@@ -1,7 +1,17 @@
 global:
-  scrape_interval: 5s
+  scrape_interval: 15s
+  evaluation_interval: 15s
 
 scrape_configs:
   - job_name: platform
+    scrape_interval: 5s
     static_configs:
       - targets: ['platform:80']
+
+  - job_name: payments
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['payments:8080']
+        labels:
+          service: payments
+          env: local

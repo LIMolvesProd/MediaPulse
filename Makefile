@@ -1,4 +1,4 @@
-.PHONY: payments-test payments-image platform-image images-local
+.PHONY: payments-test payments-image platform-image images-local payments-obs
 
 payments-test:
 	cd services/payments && go test ./...
@@ -10,3 +10,6 @@ platform-image:
 	docker build -t mediapulse-platform:local services/platform
 
 images-local: payments-image platform-image
+
+payments-obs:
+	cd services/payments && docker compose --profile obs up -d --build
