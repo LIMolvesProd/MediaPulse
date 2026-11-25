@@ -23,7 +23,7 @@ final class SourceSyncTest extends TestCase
             ->push(['items' => [self::publication(2, 'Edited')], 'next_page' => null]);
         Http::fake(['http://simulator/sources/paged/mentions*' => $responses]);
 
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged'])->assertFailed();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged', '--now' => true])->assertFailed();
 
         $this->assertDatabaseHas('mentions', ['workspace_id' => $workspace, 'version' => 1]);
         $this->assertDatabaseHas('mention_checkpoints', [
@@ -32,7 +32,7 @@ final class SourceSyncTest extends TestCase
             'continuation' => '2',
         ]);
 
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged'])->assertSuccessful();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged', '--now' => true])->assertSuccessful();
 
         $this->assertDatabaseCount('mentions', 1);
         $this->assertDatabaseHas('mentions', [
@@ -63,9 +63,9 @@ final class SourceSyncTest extends TestCase
             ->push(['items' => [self::publication(2, 'Edited')], 'next_cursor' => null]);
         Http::fake(['http://simulator/sources/cursor/mentions*' => $responses]);
 
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'cursor'])->assertSuccessful();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'cursor', '--now' => true])->assertSuccessful();
         $id = DB::table('mentions')->value('id');
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'cursor'])->assertSuccessful();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'cursor', '--now' => true])->assertSuccessful();
 
         $this->assertDatabaseCount('mentions', 1);
         $this->assertDatabaseHas('mentions', ['id' => $id, 'source_key' => 'cursor', 'version' => 2, 'text' => 'Edited']);
@@ -90,7 +90,7 @@ final class SourceSyncTest extends TestCase
             ]);
         Http::fake(['http://simulator/sources/paged/mentions*' => $responses]);
 
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged'])->assertFailed();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged', '--now' => true])->assertFailed();
 
         $this->assertDatabaseCount('mentions', 1);
         $this->assertDatabaseHas('mentions', ['version' => 2, 'text' => 'Edited']);
@@ -117,7 +117,7 @@ final class SourceSyncTest extends TestCase
             return Http::response(['items' => [self::publication(1, 'Original')], 'next_page' => 2]);
         });
 
-        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged'])->assertFailed();
+        $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged', '--now' => true])->assertFailed();
 
         $this->assertDatabaseCount('mentions', 0);
         $this->assertDatabaseHas('mention_checkpoints', ['workspace_id' => $workspace, 'continuation' => '3', 'revision' => 2]);
