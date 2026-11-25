@@ -6,10 +6,12 @@ namespace Tests\Feature\Messaging;
 
 use App\Modules\Ingestion\Application\SyncMentionsJob;
 use App\Modules\Reporting\Application\GenerateReportJob;
+use App\Modules\Reporting\Application\ReportExports;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -33,7 +35,8 @@ final class PlatformJobsTest extends TestCase
             && $job->workspaceId === $workspace);
         Http::assertNothingSent();
         $this->assertDatabaseCount('mentions', 0);
-        $this->assertDatabaseCount('report_snapshots', 0);
+        $this->assertDatabaseCount('report_snapshots', 1);
+        $this->assertDatabaseHas('report_snapshots', ['workspace_id' => $workspace, 'status' => 'queued', 'summary' => null]);
     }
 
     public function test_a_report_counts_only_its_workspace_and_a_repeat_preserves_the_snapshot(): void
@@ -46,13 +49,17 @@ final class PlatformJobsTest extends TestCase
         self::insertMention($other, 'paged', 'post-1');
         $id = Str::uuid()->toString();
         $job = new GenerateReportJob($id, $workspace);
+        Storage::fake('reports');
+        $exports = app(ReportExports::class);
 
-        $job->handle();
+        $job->handle($exports);
+        $exportKey = DB::table('report_snapshots')->where('id', $id)->value('export_key');
         self::insertMention($workspace, 'webhook', 'post-3');
-        $job->handle();
+        $job->handle($exports);
 
         $this->assertDatabaseCount('report_snapshots', 1);
-        $this->assertDatabaseHas('report_snapshots', ['id' => $id, 'workspace_id' => $workspace]);
+        $this->assertDatabaseHas('report_snapshots', ['id' => $id, 'workspace_id' => $workspace, 'status' => 'ready', 'export_key' => $exportKey]);
+        self::assertCount(2, Storage::disk('reports')->allFiles($id));
         $summary = (string) DB::table('report_snapshots')->where('id', $id)->value('summary');
         self::assertSame(['total_mentions' => 3, 'by_source' => ['cursor' => 1, 'paged' => 2]],
             json_decode($summary, true, flags: JSON_THROW_ON_ERROR));
