@@ -1,0 +1,14 @@
+{{- $worker := .Values.platform.worker | default dict -}}
+{{- if $worker.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: platform-reports
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}

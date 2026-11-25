@@ -15,10 +15,21 @@ spec:
         app: platform-worker
     spec:
       terminationGracePeriodSeconds: 130
+      securityContext:
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+      volumes:
+        - name: reports
+          persistentVolumeClaim:
+            claimName: platform-reports
       containers:
         - name: worker
           image: {{ .Values.platform.image | quote }}
           imagePullPolicy: {{ .Values.platform.pullPolicy }}
+          volumeMounts:
+            - name: reports
+              mountPath: /var/www/html/storage/app/private/reports
           command:
             - php
             - artisan
