@@ -1,0 +1,26 @@
+{
+  "ok": {
+    "description": "Normal responses",
+    "delay_ms": 0,
+    "status": 0
+  },
+  "delay": {
+    "description": "Artificial latency before success",
+    "delay_ms": 500,
+    "status": 0
+  },
+  "unavailable": {
+    "description": "Temporary failure (retryable)",
+    "delay_ms": 0,
+    "status": 503,
+    "code": "temporarily_unavailable",
+    "message": "Try again later."
+  },
+  "rate_limit": {
+    "description": "Too many requests",
+    "delay_ms": 0,
+    "status": 429,
+    "code": "rate_limited",
+    "message": "Slow down and retry."
+  }
+}
