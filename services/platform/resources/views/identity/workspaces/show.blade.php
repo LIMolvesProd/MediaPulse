@@ -9,6 +9,7 @@
     <main>
         <p><a href="{{ route('workspaces.index') }}">Рабочие пространства</a></p>
         <h1>{{ $workspace->name }}</h1>
+        <p><a href="{{ route('workspaces.mentions.index', $workspace) }}">Поиск упоминаний</a></p>
     </main>
 </body>
 </html>
