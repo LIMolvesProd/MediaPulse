@@ -16,7 +16,7 @@ type Config struct {
 	DefaultScenario    string        `env:"DEFAULT_SCENARIO" envDefault:"ok"`
 	PlatformWebhookURL string        `env:"PLATFORM_WEBHOOK_URL"`
 	WebhookInterval    time.Duration `env:"WEBHOOK_INTERVAL" envDefault:"0s"`
-	SeedName           string        `env:"SEED_NAME" envDefault:"default"`
+	SeedPath           string        `env:"SEED_PATH"`
 }
 
 func Load() (*Config, error) {
