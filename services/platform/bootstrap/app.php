@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ObserveRequests;
+use App\Modules\Ingestion\Presentation\SimulatorWebhookController;
 use App\Observability\HttpRequestMetrics;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -14,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: static function (): void {
+            Route::post('/internal/sources/webhook', SimulatorWebhookController::class);
             Route::get('/metrics', static fn (HttpRequestMetrics $metrics) => response(
                 $metrics->render(),
                 headers: ['Content-Type' => RenderTextFormat::MIME_TYPE],
