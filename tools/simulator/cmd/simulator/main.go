@@ -24,6 +24,7 @@ func main() {
 	logger.Info("simulator starting",
 		"http_port", cfg.HTTPPort,
 		"default_scenario", cfg.DefaultScenario,
+		"seed_path", cfg.SeedPath,
 		"webhook_configured", cfg.PlatformWebhookURL != "",
 	)
 

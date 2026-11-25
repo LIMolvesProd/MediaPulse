@@ -31,7 +31,11 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, scenarios
 		reg = scenarios.DefaultInMemory(cfg.DefaultScenario)
 	}
 
-	store := sources.NewStore(sources.DefaultSeed())
+	dataset, err := loadDataset(cfg.SeedPath)
+	if err != nil {
+		return nil, err
+	}
+	store := sources.NewStore(dataset)
 	var pusher *sources.WebhookPusher
 	if cfg.PlatformWebhookURL != "" {
 		pusher = sources.NewWebhookPusher(cfg.PlatformWebhookURL, store, logger)
@@ -77,4 +81,15 @@ func ResolveScenariosPath(explicit string) string {
 		return explicit
 	}
 	return filepath.Join("scenarios", "scenarios.json")
+}
+
+func loadDataset(seedPath string) (sources.Dataset, error) {
+	if seedPath == "" {
+		return sources.DefaultSeed(), nil
+	}
+	dataset, err := sources.LoadDatasetFile(seedPath)
+	if err != nil {
+		return sources.Dataset{}, fmt.Errorf("load seed from %s: %w", seedPath, err)
+	}
+	return dataset, nil
 }
