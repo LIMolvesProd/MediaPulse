@@ -1,0 +1,32 @@
+{{- $worker := .Values.platform.worker | default dict -}}
+{{- if $worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: platform-worker
+  template:
+    metadata:
+      labels:
+        app: platform-worker
+    spec:
+      terminationGracePeriodSeconds: 130
+      containers:
+        - name: worker
+          image: {{ .Values.platform.image | quote }}
+          imagePullPolicy: {{ .Values.platform.pullPolicy }}
+          command:
+            - php
+            - artisan
+            - queue:work
+            - rabbitmq
+            - --sleep=1
+            - --tries=3
+            - --backoff=5
+            - --timeout=120
+          {{- include "mediapulse.platform.env" . | nindent 10 }}
+{{- end }}

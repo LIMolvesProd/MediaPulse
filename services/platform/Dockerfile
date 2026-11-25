@@ -2,7 +2,7 @@ FROM php:8.5.12-apache-bookworm AS php-runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev \
-    && docker-php-ext-install pdo_pgsql \
+    && docker-php-ext-install pdo_pgsql sockets pcntl \
     && pecl install apcu-5.1.28 \
     && docker-php-ext-enable apcu \
     && a2enmod rewrite \

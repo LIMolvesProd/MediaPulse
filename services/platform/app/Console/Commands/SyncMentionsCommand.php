@@ -4,33 +4,43 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Modules\Ingestion\Application\SyncMentionsJob;
 use App\Modules\Ingestion\Domain\MentionVersionConflict;
-use App\Modules\Ingestion\Infrastructure\SimulatorSourceAdapter;
 use App\Modules\Ingestion\Infrastructure\SyncMentions;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 
 final class SyncMentionsCommand extends Command
 {
-    protected $signature = 'mentions:sync {workspace : Workspace ID} {source : paged or cursor}';
+    protected $signature = 'mentions:sync {workspace : Workspace ID} {source : paged or cursor} {--now : Run in this process}';
 
     protected $description = 'Import mentions from a simulator source';
 
     public function handle(SyncMentions $sync): int
     {
         $workspace = filter_var($this->argument('workspace'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $baseUrl = config('ingestion.simulator_url');
-        if ($workspace === false || ! is_string($baseUrl) || $baseUrl === '') {
-            $this->error('Provide a positive workspace ID and configure SOURCE_SIMULATOR_URL.');
+        $sourceKey = (string) $this->argument('source');
+        if ($workspace === false || ! DB::table('workspaces')->where('id', $workspace)->exists()
+            || ! in_array($sourceKey, ['paged', 'cursor'], true)) {
+            $this->error('Provide an existing workspace ID and a source of paged or cursor.');
 
             return self::FAILURE;
         }
 
+        $job = new SyncMentionsJob($workspace, $sourceKey);
+        if (! $this->option('now')) {
+            Bus::dispatch($job);
+            $this->info('Queued mention synchronization.');
+
+            return self::SUCCESS;
+        }
+
         try {
-            $sourceKey = (string) $this->argument('source');
-            $count = $sync->run($workspace, $sourceKey, new SimulatorSourceAdapter($baseUrl, $sourceKey));
+            $count = $job->handle($sync);
         } catch (ConnectionException) {
             $this->error('Could not connect to the simulator.');
 
