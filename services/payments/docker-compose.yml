@@ -37,6 +37,28 @@ services:
       retries: 10
       start_period: 10s
 
+  simulator:
+    build:
+      context: ../../tools/simulator
+      dockerfile: Dockerfile
+    ports:
+      - "8091:8090"
+    environment:
+      HTTP_PORT: "8090"
+      LOG_LEVEL: info
+      SHUTDOWN_TIMEOUT: 10s
+      DEFAULT_SCENARIO: ok
+      SCENARIOS_PATH: /app/scenarios/scenarios.json
+      # Set when Platform webhook endpoint is available, e.g. http://platform/internal/webhooks/sources
+      PLATFORM_WEBHOOK_URL: ""
+      WEBHOOK_INTERVAL: 0s
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
   prometheus:
     profiles: ["obs"]
     image: prom/prometheus:v2.55.1
