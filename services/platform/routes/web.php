@@ -2,6 +2,8 @@
 
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
+use App\Modules\Reporting\Presentation\WorkspaceReportsController;
+use App\Modules\Search\Presentation\MentionSearchController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/workspaces');
@@ -19,4 +21,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])
         ->can('view', 'workspace')
         ->name('workspaces.show');
+    Route::get('/workspaces/{workspace}/mentions', MentionSearchController::class)
+        ->can('view', 'workspace')
+        ->name('workspaces.mentions.index');
+    Route::prefix('/workspaces/{workspace}/reports')->name('workspaces.reports.')
+        ->can('view', 'workspace')
+        ->group(function () {
+            Route::get('/', [WorkspaceReportsController::class, 'index'])->name('index');
+            Route::post('/', [WorkspaceReportsController::class, 'store'])->name('store');
+            Route::get('/{report}/{format}', [WorkspaceReportsController::class, 'download'])
+                ->whereUuid('report')->whereIn('format', ['html', 'csv'])
+                ->name('download');
+        });
 });

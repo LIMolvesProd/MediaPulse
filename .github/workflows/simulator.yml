@@ -1,0 +1,63 @@
+name: simulator
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "tools/simulator/**"
+      - "tools/scripts/seed/**"
+      - "tests/e2e/**"
+      - ".github/workflows/simulator.yml"
+  push:
+    branches: [develop]
+    paths:
+      - "tools/simulator/**"
+      - "tools/scripts/seed/**"
+      - "tests/e2e/**"
+      - ".github/workflows/simulator.yml"
+
+jobs:
+  simulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/simulator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: tools/simulator/go.sum
+      - name: Unit tests
+        run: go test ./...
+      - name: Build image
+        run: docker build -t mediapulse-simulator:ci .
+        working-directory: tools/simulator
+
+  seed:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/scripts/seed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: tools/scripts/seed/go.sum
+      - name: Unit tests
+        run: go test ./...
+
+  e2e-seed:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: tests/e2e/go.mod
+      - name: Generate + verify round-trip
+        run: go test ./...

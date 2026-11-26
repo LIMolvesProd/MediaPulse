@@ -4,6 +4,9 @@ platform:
   secretName: platform-config
   database:
     host: ""
+  worker:
+    enabled: false
+    rabbitmqHost: rabbitmq
 
 payments:
   enabled: true

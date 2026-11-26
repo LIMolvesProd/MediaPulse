@@ -1,0 +1,95 @@
+{
+  "deliveries": [
+    {
+      "workspace_id": 1,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 1,
+      "published_at": "2026-11-24T12:00:00+03:00",
+      "text": "Original text"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "Original text"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 2,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "Edited text"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "Original text"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 2,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "Conflicting text"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "cursor",
+      "external_id": "post-42",
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "A different source"
+    },
+    {
+      "workspace_id": 1,
+      "source_key": "webhook",
+      "external_id": "post-7",
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "A webhook delivery"
+    },
+    {
+      "workspace_id": 2,
+      "source_key": "paged",
+      "external_id": "post-42",
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00Z",
+      "text": "Original text"
+    }
+  ],
+  "expected_conflicts": 1,
+  "expected": [
+    {
+      "key": [1, "paged", "post-42"],
+      "version": 2,
+      "published_at": "2026-11-24T09:00:00.000000Z",
+      "text": "Edited text"
+    },
+    {
+      "key": [1, "cursor", "post-42"],
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00.000000Z",
+      "text": "A different source"
+    },
+    {
+      "key": [1, "webhook", "post-7"],
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00.000000Z",
+      "text": "A webhook delivery"
+    },
+    {
+      "key": [2, "paged", "post-42"],
+      "version": 1,
+      "published_at": "2026-11-24T09:00:00.000000Z",
+      "text": "Original text"
+    }
+  ]
+}

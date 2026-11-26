@@ -20,9 +20,14 @@ env:
 {{- end }}
 
 {{- define "mediapulse.platform.env" -}}
+{{- $worker := .Values.platform.worker | default dict -}}
 envFrom:
   - secretRef:
       name: {{ .Values.platform.secretName }}
+{{- if $worker.enabled }}
+  - secretRef:
+      name: rabbitmq-auth
+{{- end }}
 env:
   - name: APP_DEBUG
     value: "false"
@@ -36,4 +41,8 @@ env:
     value: platform
   - name: LOG_CHANNEL
     value: stderr
+{{- if $worker.enabled }}
+  - name: RABBITMQ_HOST
+    value: {{ $worker.rabbitmqHost | default "rabbitmq" | quote }}
+{{- end }}
 {{- end }}
