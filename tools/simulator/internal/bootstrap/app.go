@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"mediapulse/tools/simulator/internal/bank"
 	"mediapulse/tools/simulator/internal/config"
 	"mediapulse/tools/simulator/internal/scenarios"
 	"mediapulse/tools/simulator/internal/sources"
@@ -16,6 +19,7 @@ type App struct {
 	cfg    *config.Config
 	logger *slog.Logger
 	server *httppkg.Server
+	pool   *pgxpool.Pool
 }
 
 func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, scenariosPath string) (*App, error) {
@@ -48,14 +52,49 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, scenarios
 		return pusher.PushAll(context.Background())
 	}
 
-	handlers := sources.NewHandlers(store, reg, trigger)
-	srv := httppkg.NewServer(cfg.HTTPPort, logger, handlers)
+	sourcesHandlers := sources.NewHandlers(store, reg, trigger)
+
+	bankStore, pool, err := openBankStore(ctx, cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+	bankSvc := bank.NewService(bankStore)
+	if err := bankSvc.EnsureSeedAccount(ctx, cfg.BankSeedAccountID, cfg.BankSeedBalanceKop); err != nil {
+		if pool != nil {
+			pool.Close()
+		}
+		return nil, fmt.Errorf("seed bank account: %w", err)
+	}
+	bankHandlers := bank.NewHandlers(bankSvc)
+
+	ready := func(c context.Context) error {
+		return bankSvc.Ping(c)
+	}
+	srv := httppkg.NewServer(cfg.HTTPPort, logger, sourcesHandlers, bankHandlers, ready)
 
 	if pusher != nil && cfg.WebhookInterval > 0 {
 		go pusher.RunPeriodic(ctx, cfg.WebhookInterval)
 	}
 
-	return &App{cfg: cfg, logger: logger, server: srv}, nil
+	return &App{cfg: cfg, logger: logger, server: srv, pool: pool}, nil
+}
+
+func openBankStore(ctx context.Context, cfg *config.Config, logger *slog.Logger) (bank.Store, *pgxpool.Pool, error) {
+	if cfg.DatabaseURL == "" {
+		logger.Warn("DATABASE_URL is empty; bank uses in-memory store")
+		return bank.NewMemoryStore(), nil, nil
+	}
+	if cfg.RunMigrations {
+		if err := bank.RunMigrations(cfg.DatabaseURL); err != nil {
+			return nil, nil, fmt.Errorf("bank migrations: %w", err)
+		}
+		logger.Info("bank database migrations applied")
+	}
+	pool, err := bank.NewPool(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bank.NewPostgresStore(pool), pool, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
@@ -70,8 +109,15 @@ func (a *App) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), a.cfg.ShutdownTimeout)
 		defer cancel()
-		return a.server.Shutdown(shutdownCtx)
+		err := a.server.Shutdown(shutdownCtx)
+		if a.pool != nil {
+			a.pool.Close()
+		}
+		return err
 	case err := <-errCh:
+		if a.pool != nil {
+			a.pool.Close()
+		}
 		return err
 	}
 }
