@@ -17,6 +17,13 @@ type Config struct {
 	PlatformWebhookURL string        `env:"PLATFORM_WEBHOOK_URL"`
 	WebhookInterval    time.Duration `env:"WEBHOOK_INTERVAL" envDefault:"0s"`
 	SeedPath           string        `env:"SEED_PATH"`
+
+	DatabaseURL        string `env:"DATABASE_URL"`
+	RunMigrations      bool   `env:"RUN_MIGRATIONS" envDefault:"false"`
+	DBMaxConns         int32  `env:"DB_MAX_CONNS" envDefault:"10"`
+	DBMinConns         int32  `env:"DB_MIN_CONNS" envDefault:"1"`
+	BankSeedAccountID  string `env:"BANK_SEED_ACCOUNT_ID" envDefault:"acct-demo"`
+	BankSeedBalanceKop int64  `env:"BANK_SEED_BALANCE_KOPECKS" envDefault:"1000000"`
 }
 
 func Load() (*Config, error) {
