@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\ObserveRequests;
 use App\Modules\Ingestion\Presentation\SimulatorWebhookController;
+use App\Modules\Purchases\Presentation\PackageOrdersController;
 use App\Observability\HttpRequestMetrics;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
         then: static function (): void {
             Route::post('/internal/sources/webhook', SimulatorWebhookController::class);
+            Route::post('/internal/orders/{order}/{operation}', [PackageOrdersController::class, 'operate'])
+                ->whereUuid('order')->whereIn('operation', ['reserve', 'activate', 'cancel']);
             Route::get('/metrics', static fn (HttpRequestMetrics $metrics) => response(
                 $metrics->render(),
                 headers: ['Content-Type' => RenderTextFormat::MIME_TYPE],

@@ -1,0 +1,272 @@
+openapi: 3.1.1
+info:
+  title: MediaPulse Platform package commands
+  version: 1.0.0
+  description: |
+    Internal API for Payments. Payments confirms held or captured with the bank
+    before calling reserve or activate. Platform uses the amount and report count
+    fixed in the order when it was created.
+
+    Idempotency keys are scoped to the order and command. Repeating a successful
+    command with the same key and payload returns the original response, even
+    after a later transition. Reusing that key with a different payload returns
+    409 idempotency_conflict. Rejected requests do not use up the key.
+security:
+  - ServiceToken: []
+paths:
+  /internal/orders/{order}/reserve:
+    parameters:
+      - $ref: '#/components/parameters/Order'
+      - $ref: '#/components/parameters/IdempotencyKey'
+    post:
+      operationId: reserveReportPackage
+      summary: Reserve a package after a confirmed hold
+      description: A second reserve with the same key returns the stored reservation response, including after activation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payment_id, payment_state]
+              properties:
+                payment_id:
+                  $ref: '#/components/schemas/PaymentId'
+                payment_state:
+                  const: held
+                  type: string
+            example:
+              payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+              payment_state: held
+      responses:
+        '200':
+          description: Result of the command, or the original response for a successful replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: '6524cf89-9278-42ff-8311-c6ef2be48705'
+                workspace_id: 1
+                package_code: reports-10
+                price_kopecks: 50000
+                report_count: 10
+                status: processing
+                package_status: reserved
+                payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+                activated_reports: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /internal/orders/{order}/activate:
+    parameters:
+      - $ref: '#/components/parameters/Order'
+      - $ref: '#/components/parameters/IdempotencyKey'
+    post:
+      operationId: activateReportPackage
+      summary: Grant the package after confirmed capture
+      description: Requires a reservation for this payment. A replay cannot grant the package twice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payment_id, payment_state]
+              properties:
+                payment_id:
+                  $ref: '#/components/schemas/PaymentId'
+                payment_state:
+                  const: captured
+                  type: string
+            example:
+              payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+              payment_state: captured
+      responses:
+        '200':
+          description: Result of the command, or the original response for a successful replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: '6524cf89-9278-42ff-8311-c6ef2be48705'
+                workspace_id: 1
+                package_code: reports-10
+                price_kopecks: 50000
+                report_count: 10
+                status: completed
+                package_status: active
+                payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+                activated_reports: 10
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /internal/orders/{order}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Order'
+      - $ref: '#/components/parameters/IdempotencyKey'
+    post:
+      operationId: cancelReportPackage
+      summary: Cancel an unactivated package
+      description: Can close an absent or reserved package. A cancelled package cannot be activated. The order remains in processing until payment compensation is confirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payment_id]
+              not:
+                required: [payment_state]
+              properties:
+                payment_id:
+                  $ref: '#/components/schemas/PaymentId'
+            example:
+              payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+      responses:
+        '200':
+          description: Result of the command, or the original response for a successful replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: '6524cf89-9278-42ff-8311-c6ef2be48705'
+                workspace_id: 1
+                package_code: reports-10
+                price_kopecks: 50000
+                report_count: 10
+                status: processing
+                package_status: cancelled
+                payment_id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+                activated_reports: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    ServiceToken:
+      type: http
+      scheme: bearer
+  parameters:
+    Order:
+      name: order
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: '6524cf89-9278-42ff-8311-c6ef2be48705'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{1,128}$'
+      example: payment-700cabc9-reserve
+  schemas:
+    PaymentId:
+      type: string
+      format: uuid
+    Order:
+      type: object
+      required: [id, workspace_id, package_code, price_kopecks, report_count, status, package_status, payment_id, activated_reports]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: integer
+          minimum: 1
+        package_code:
+          type: string
+        price_kopecks:
+          type: integer
+          minimum: 1
+        report_count:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [processing, completed]
+        package_status:
+          type: string
+          enum: [reserved, active, cancelled]
+        payment_id:
+          $ref: '#/components/schemas/PaymentId'
+        activated_reports:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+  responses:
+    Unauthorized:
+      description: Missing or invalid service token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Order not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Idempotency key reused, payment mismatch, or a transition rejected by the current state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            reusedKey:
+              value:
+                code: idempotency_conflict
+                message: The key already belongs to another request.
+            invalidTransition:
+              value:
+                code: invalid_transition
+                message: The command is not allowed in the current package state.
+    InvalidRequest:
+      description: Invalid command input or missing confirmation of the required payment state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Purchase commands are temporarily unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

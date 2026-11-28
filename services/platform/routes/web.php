@@ -2,6 +2,7 @@
 
 use App\Modules\Identity\Presentation\SessionController;
 use App\Modules\Identity\Presentation\WorkspaceController;
+use App\Modules\Purchases\Presentation\PackageOrdersController;
 use App\Modules\Reporting\Presentation\WorkspaceReportsController;
 use App\Modules\Search\Presentation\MentionSearchController;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +22,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show'])
         ->can('view', 'workspace')
         ->name('workspaces.show');
+    Route::get('/workspaces/{workspace}/packages', [PackageOrdersController::class, 'catalog'])->can('view', 'workspace');
+    Route::post('/workspaces/{workspace}/orders', [PackageOrdersController::class, 'create'])->can('view', 'workspace');
     Route::get('/workspaces/{workspace}/mentions', MentionSearchController::class)
         ->can('view', 'workspace')
         ->name('workspaces.mentions.index');
