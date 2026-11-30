@@ -21,19 +21,19 @@ return new class extends Migration
                 $table->index(['workspace_id', 'quota_source', 'status']);
             });
 
-            DB::update(<<<'SQL'
-                UPDATE report_snapshots
-                SET quota_source = 'free'
-                WHERE id IN (
-                    SELECT id
-                    FROM (
-                        SELECT id, ROW_NUMBER() OVER (PARTITION BY workspace_id ORDER BY created_at, id) AS position
-                        FROM report_snapshots
-                        WHERE status = 'ready'
-                    ) AS ready_reports
-                    WHERE position <= 2
-                )
-                SQL);
+            $rankedReports = DB::table('report_snapshots')
+                ->select('id')
+                ->selectRaw('ROW_NUMBER() OVER (PARTITION BY workspace_id ORDER BY created_at, id) AS position')
+                ->where('status', 'ready');
+
+            $firstTwoPerWorkspace = DB::query()
+                ->fromSub($rankedReports, 'ready_reports')
+                ->select('id')
+                ->where('position', '<=', 2);
+
+            DB::table('report_snapshots')
+                ->whereIn('id', $firstTwoPerWorkspace)
+                ->update(['quota_source' => 'free']);
         });
     }
 
