@@ -72,7 +72,7 @@ func (c *Client) postOperation(ctx context.Context, path, key string, body any) 
 	if err != nil {
 		return Operation{}, fmt.Errorf("bank request: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 
 	if res.StatusCode != http.StatusOK {

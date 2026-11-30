@@ -69,7 +69,7 @@ func (c *Client) post(ctx context.Context, path, key string, body any) error {
 	if err != nil {
 		return fmt.Errorf("platform request: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 
 	if res.StatusCode == http.StatusOK {
