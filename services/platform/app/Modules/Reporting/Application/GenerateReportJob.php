@@ -61,8 +61,7 @@ final class GenerateReportJob implements ShouldQueue
 
     public function failed(?Throwable $error): void
     {
-        $this->unfinishedReport()->whereIn('status', [ReportStatus::Queued->value, ReportStatus::Running->value])
-            ->update(['status' => ReportStatus::Failed->value]);
+        $this->unfinishedReport()->update(['status' => ReportStatus::Failed->value]);
     }
 
     private function unfinishedReport(): Builder
@@ -70,6 +69,7 @@ final class GenerateReportJob implements ShouldQueue
         return DB::table('report_snapshots')
             ->where('id', $this->reportId)
             ->where('workspace_id', $this->workspaceId)
+            ->whereIn('status', [ReportStatus::Queued->value, ReportStatus::Running->value])
             ->whereNull('export_key');
     }
 

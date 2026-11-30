@@ -12,14 +12,21 @@ use Throwable;
 
 final class RequestReport
 {
+    public function __construct(private readonly ReportQuota $quota) {}
+
     public function run(int $workspaceId): string
     {
         $id = Str::uuid()->toString();
-        DB::table('report_snapshots')->insert([
-            'id' => $id,
-            'workspace_id' => $workspaceId,
-            'status' => ReportStatus::Queued->value,
-        ]);
+        DB::transaction(function () use ($id, $workspaceId): void {
+            DB::table('workspaces')->where('id', $workspaceId)->lockForUpdate()->firstOrFail(['id']);
+
+            DB::table('report_snapshots')->insert([
+                'id' => $id,
+                'workspace_id' => $workspaceId,
+                'status' => ReportStatus::Queued->value,
+                'quota_source' => $this->quota->sourceForNewReport($workspaceId)->value,
+            ]);
+        });
 
         try {
             Bus::dispatch(new GenerateReportJob($id, $workspaceId));
