@@ -1,0 +1,384 @@
+openapi: 3.1.1
+info:
+  title: MediaPulse test bank
+  version: 1.0.0
+  description: >
+    Test bank API used by Payments. Amounts are integer kopecks.
+    Each mutating command requires Idempotency-Key. Repeating the same key
+    with the same body returns the original result. A different body with the
+    same key is a conflict. Business declines (for example insufficient funds)
+    return HTTP 200 with status declined.
+paths:
+  /bank/accounts/{account_id}:
+    get:
+      operationId: getBankAccount
+      summary: Read account balances
+      parameters:
+        - $ref: '#/components/parameters/AccountID'
+      responses:
+        '200':
+          description: Account balances in kopecks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+              examples:
+                funded:
+                  value:
+                    account_id: acct-demo
+                    currency: RUB
+                    available_kopecks: 950000
+                    held_kopecks: 50000
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /bank/accounts/{account_id}/operations:
+    get:
+      operationId: listBankOperations
+      summary: Read the operation journal for an account
+      parameters:
+        - $ref: '#/components/parameters/AccountID'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          example: 20
+      responses:
+        '200':
+          description: Operations in newest-first order.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /bank/operations/{operation_id}:
+    get:
+      operationId: getBankOperation
+      summary: Read one operation by id
+      parameters:
+        - name: operation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 11111111-1111-4111-8111-111111111111
+      responses:
+        '200':
+          description: Operation status and amounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              examples:
+                held:
+                  value:
+                    operation_id: 11111111-1111-4111-8111-111111111111
+                    account_id: acct-demo
+                    type: authorize
+                    status: succeeded
+                    amount_kopecks: 50000
+                    currency: RUB
+                    parent_operation_id: null
+                    idempotency_key: pay-1-authorize
+                    created_at: '2026-11-26T12:00:00Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /bank/authorize:
+    post:
+      operationId: authorizeHold
+      summary: Hold funds on an account
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeRequest'
+            examples:
+              package:
+                value:
+                  account_id: acct-demo
+                  amount_kopecks: 50000
+                  currency: RUB
+      responses:
+        '200':
+          description: Hold created or previously created with this key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+
+  /bank/capture:
+    post:
+      operationId: captureHold
+      summary: Capture a succeeded authorize hold
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+            examples:
+              full:
+                value:
+                  authorize_operation_id: 11111111-1111-4111-8111-111111111111
+      responses:
+        '200':
+          description: Capture created or previously created with this key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+
+  /bank/void:
+    post:
+      operationId: voidHold
+      summary: Release a succeeded authorize hold that was not captured
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidRequest'
+            examples:
+              release:
+                value:
+                  authorize_operation_id: 11111111-1111-4111-8111-111111111111
+      responses:
+        '200':
+          description: Void created or previously created with this key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+
+  /bank/refund:
+    post:
+      operationId: refundCapture
+      summary: Refund a succeeded capture back to the account
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+            examples:
+              full:
+                value:
+                  capture_operation_id: 22222222-2222-4222-8222-222222222222
+      responses:
+        '200':
+          description: Refund created or previously created with this key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+
+components:
+  parameters:
+    AccountID:
+      name: account_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+      example: acct-demo
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: pay-1-authorize
+  schemas:
+    Currency:
+      type: string
+      enum: [RUB]
+    Account:
+      type: object
+      additionalProperties: false
+      required: [account_id, currency, available_kopecks, held_kopecks]
+      properties:
+        account_id:
+          type: string
+          minLength: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        available_kopecks:
+          type: integer
+          format: int64
+          minimum: 0
+        held_kopecks:
+          type: integer
+          format: int64
+          minimum: 0
+    OperationType:
+      type: string
+      enum: [authorize, capture, void, refund]
+    OperationStatus:
+      type: string
+      enum: [succeeded, declined]
+    Operation:
+      type: object
+      additionalProperties: false
+      required:
+        - operation_id
+        - account_id
+        - type
+        - status
+        - amount_kopecks
+        - currency
+        - parent_operation_id
+        - idempotency_key
+        - created_at
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          minLength: 1
+        type:
+          $ref: '#/components/schemas/OperationType'
+        status:
+          $ref: '#/components/schemas/OperationStatus'
+        amount_kopecks:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        parent_operation_id:
+          type: [string, 'null']
+          format: uuid
+        idempotency_key:
+          type: string
+          minLength: 1
+        created_at:
+          type: string
+          format: date-time
+    AuthorizeRequest:
+      type: object
+      additionalProperties: false
+      required: [account_id, amount_kopecks, currency]
+      properties:
+        account_id:
+          type: string
+          minLength: 1
+        amount_kopecks:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+    CaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [authorize_operation_id]
+      properties:
+        authorize_operation_id:
+          type: string
+          format: uuid
+    VoidRequest:
+      type: object
+      additionalProperties: false
+      required: [authorize_operation_id]
+      properties:
+        authorize_operation_id:
+          type: string
+          format: uuid
+    RefundRequest:
+      type: object
+      additionalProperties: false
+      required: [capture_operation_id]
+      properties:
+        capture_operation_id:
+          type: string
+          format: uuid
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+  responses:
+    InvalidRequest:
+      description: Invalid headers, path, query, or body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_request
+            message: The request does not match the contract.
+    NotFound:
+      description: Account or operation was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: not_found
+            message: The requested resource was not found.
+    IdempotencyConflict:
+      description: Idempotency-Key was reused with a different request body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: idempotency_conflict
+            message: Idempotency-Key was reused with a different request.

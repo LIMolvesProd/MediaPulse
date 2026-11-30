@@ -7,6 +7,7 @@ namespace App\Modules\Reporting\Presentation;
 use App\Modules\Identity\Domain\Workspace;
 use App\Modules\Reporting\Application\ReportExports;
 use App\Modules\Reporting\Application\RequestReport;
+use App\Modules\Reporting\Domain\ReportQuotaExhausted;
 use App\Modules\Reporting\Domain\ReportStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,9 @@ final class WorkspaceReportsController
     {
         try {
             $reports->run($workspace->id);
+        } catch (ReportQuotaExhausted) {
+            return to_route('workspaces.reports.index', $workspace)
+                ->withErrors(['report' => 'Квота отчётов исчерпана.']);
         } catch (Throwable $error) {
             report($error);
 

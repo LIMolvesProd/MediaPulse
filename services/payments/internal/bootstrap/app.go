@@ -5,16 +5,24 @@ import (
 	"fmt"
 	"log/slog"
 
+	goredis "github.com/redis/go-redis/v9"
+
+	"mediapulse/services/payments/internal/adapters/bank"
 	"mediapulse/services/payments/internal/adapters/postgres"
+	"mediapulse/services/payments/internal/adapters/platform"
+	redisadapter "mediapulse/services/payments/internal/adapters/redis"
 	"mediapulse/services/payments/internal/config"
+	"mediapulse/services/payments/internal/payment/application"
+	"mediapulse/services/payments/internal/payment/saga"
 	httppkg "mediapulse/services/payments/internal/transport/http"
 )
 
 type App struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	server *httppkg.Server
-	db     *postgres.Pool
+	cfg         *config.Config
+	logger      *slog.Logger
+	server      *httppkg.Server
+	db          *postgres.Pool
+	redisClient *goredis.Client
 }
 
 func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, error) {
@@ -30,14 +38,50 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, er
 		return nil, err
 	}
 
-	handlers := httppkg.NewHandlers(db.Ping)
+	var (
+		cache       application.IdempotencyCache
+		redisClient *goredis.Client
+	)
+	if cfg.RedisURL != "" {
+		client, err := redisadapter.NewClient(cfg.RedisURL)
+		if err != nil {
+			db.Close()
+			return nil, fmt.Errorf("redis: %w", err)
+		}
+		if err := client.Ping(ctx).Err(); err != nil {
+			_ = client.Close()
+			logger.Warn("redis unavailable at startup; continuing without cache", "error", err)
+		} else {
+			redisClient = client
+			cache = redisadapter.NewIdempotencyCache(client, cfg.IdempotencyCacheTTL)
+			logger.Info("redis idempotency cache enabled")
+		}
+	} else {
+		logger.Info("REDIS_URL empty; idempotency cache disabled")
+	}
+
+	paymentRepo := postgres.NewPaymentRepo(db.Pgx())
+	payments := application.NewService(paymentRepo, cache, logger)
+
+	if cfg.BankBaseURL != "" && cfg.PlatformBaseURL != "" && cfg.PlatformPurchaseToken != "" {
+		bankClient := bank.SagaClient{Client: bank.NewClient(cfg.BankBaseURL, cfg.HTTPClientTimeout)}
+		platformClient := platform.NewClient(cfg.PlatformBaseURL, cfg.PlatformPurchaseToken, cfg.HTTPClientTimeout)
+		runner := saga.NewRunner(paymentRepo, postgres.NewSagaRepo(db.Pgx()), bankClient, platformClient, logger)
+		payments.SetPurchaseRunner(saga.PurchaseAdapter{Runner: runner})
+		logger.Info("purchase saga enabled", "bank", cfg.BankBaseURL, "platform", cfg.PlatformBaseURL)
+	} else {
+		logger.Info("purchase saga disabled; set BANK_BASE_URL, PLATFORM_BASE_URL, PLATFORM_PURCHASE_TOKEN")
+	}
+
+	handlers := httppkg.NewHandlers(db.Ping, payments)
 	srv := httppkg.NewServer(cfg.HTTPPort, logger, handlers)
 
 	return &App{
-		cfg:    cfg,
-		logger: logger,
-		server: srv,
-		db:     db,
+		cfg:         cfg,
+		logger:      logger,
+		server:      srv,
+		db:          db,
+		redisClient: redisClient,
 	}, nil
 }
 
@@ -56,12 +100,20 @@ func (a *App) Run(ctx context.Context) error {
 		defer cancel()
 
 		if err := a.server.Shutdown(shutdownCtx); err != nil {
+			a.closeDeps()
 			return fmt.Errorf("http shutdown: %w", err)
 		}
-		a.db.Close()
+		a.closeDeps()
 		return nil
 	case err := <-errCh:
-		a.db.Close()
+		a.closeDeps()
 		return fmt.Errorf("server error: %w", err)
 	}
+}
+
+func (a *App) closeDeps() {
+	if a.redisClient != nil {
+		_ = a.redisClient.Close()
+	}
+	a.db.Close()
 }

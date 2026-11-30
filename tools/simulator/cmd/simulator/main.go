@@ -25,6 +25,7 @@ func main() {
 		"http_port", cfg.HTTPPort,
 		"default_scenario", cfg.DefaultScenario,
 		"seed_path", cfg.SeedPath,
+		"bank_database_configured", cfg.DatabaseURL != "",
 		"webhook_configured", cfg.PlatformWebhookURL != "",
 	)
 

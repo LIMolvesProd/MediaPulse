@@ -9,6 +9,7 @@
     <main>
         <p><a href="{{ route('workspaces.show', $workspace) }}">{{ $workspace->name }}</a></p>
         <h1>Отчёты</h1>
+        <p><a href="{{ route('workspaces.purchase.index', $workspace) }}">Квота и покупка отчётов</a></p>
 
         @if (session('status'))
             <p role="status">{{ session('status') }}</p>

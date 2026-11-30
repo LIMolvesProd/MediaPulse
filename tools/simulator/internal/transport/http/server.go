@@ -2,11 +2,13 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"mediapulse/tools/simulator/internal/bank"
 	"mediapulse/tools/simulator/internal/sources"
 )
 
@@ -15,15 +17,40 @@ type Server struct {
 	logger     *slog.Logger
 }
 
-func NewServer(port string, logger *slog.Logger, h *sources.Handlers) *Server {
+type ReadyFunc func(context.Context) error
+
+func NewServer(port string, logger *slog.Logger, sourcesH *sources.Handlers, bankH *bank.Handlers, ready ReadyFunc) *Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", h.Health)
-	mux.HandleFunc("GET /ready", h.Ready)
-	mux.HandleFunc("GET /sources/paged/mentions", h.ListPaged)
-	mux.HandleFunc("GET /sources/cursor/mentions", h.ListCursor)
-	mux.HandleFunc("POST /sources/webhook/trigger", h.TriggerWebhook)
-	mux.HandleFunc("GET /admin/scenario", h.GetScenario)
-	mux.HandleFunc("PUT /admin/scenario", h.SetScenario)
+	mux.HandleFunc("GET /health", sourcesH.Health)
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		if ready != nil {
+			if err := ready(r.Context()); err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"status": "not_ready",
+					"error":  err.Error(),
+				})
+				return
+			}
+		}
+		sourcesH.Ready(w, r)
+	})
+	mux.HandleFunc("GET /sources/paged/mentions", sourcesH.ListPaged)
+	mux.HandleFunc("GET /sources/cursor/mentions", sourcesH.ListCursor)
+	mux.HandleFunc("POST /sources/webhook/trigger", sourcesH.TriggerWebhook)
+	mux.HandleFunc("GET /admin/scenario", sourcesH.GetScenario)
+	mux.HandleFunc("PUT /admin/scenario", sourcesH.SetScenario)
+
+	if bankH != nil {
+		mux.HandleFunc("GET /bank/accounts/{account_id}", bankH.GetAccount)
+		mux.HandleFunc("GET /bank/accounts/{account_id}/operations", bankH.ListOperations)
+		mux.HandleFunc("GET /bank/operations/{operation_id}", bankH.GetOperation)
+		mux.HandleFunc("POST /bank/authorize", bankH.Authorize)
+		mux.HandleFunc("POST /bank/capture", bankH.Capture)
+		mux.HandleFunc("POST /bank/void", bankH.Void)
+		mux.HandleFunc("POST /bank/refund", bankH.Refund)
+	}
 
 	return &Server{
 		httpServer: &http.Server{

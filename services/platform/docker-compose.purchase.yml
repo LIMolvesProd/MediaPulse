@@ -1,0 +1,13 @@
+services:
+  postgres:
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "payments", "-d", "payments"]
+  simulator-db:
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "simulator", "-d", "simulator"]
+  api:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PLATFORM_BASE_URL: http://host.docker.internal:8002
+      PLATFORM_PURCHASE_TOKEN: "${PLATFORM_PURCHASE_TOKEN:?Set PLATFORM_PURCHASE_TOKEN for local checkout}"

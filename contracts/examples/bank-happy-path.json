@@ -1,0 +1,22 @@
+{
+  "account_id": "acct-demo",
+  "currency": "RUB",
+  "amount_kopecks": 50000,
+  "steps": [
+    {
+      "command": "authorize",
+      "idempotency_key": "pay-1-authorize",
+      "expected_status": "succeeded"
+    },
+    {
+      "command": "capture",
+      "idempotency_key": "pay-1-capture",
+      "expected_status": "succeeded"
+    }
+  ],
+  "expected_balances_after": {
+    "available_kopecks": 950000,
+    "held_kopecks": 0
+  },
+  "note": "Assumes the demo account starts with 1_000_000 kopecks."
+}
