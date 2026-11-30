@@ -1,0 +1,10 @@
+{
+  "idempotency_key": "order-6524cf89-create-payment",
+  "request": {
+    "order_id": "6524cf89-9278-42ff-8311-c6ef2be48705",
+    "amount_kopecks": 50000,
+    "currency": "RUB",
+    "bank_account_id": "acct-demo"
+  },
+  "expected_state": "pending"
+}

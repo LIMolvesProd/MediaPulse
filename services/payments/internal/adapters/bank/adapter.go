@@ -1,0 +1,30 @@
+package bank
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"mediapulse/services/payments/internal/payment/saga"
+)
+
+// SagaClient adapts HTTP bank client to the saga.BankClient port.
+type SagaClient struct {
+	Client *Client
+}
+
+func (a SagaClient) Authorize(ctx context.Context, key, accountID string, amountKopecks int64, currency string) (saga.BankOperation, error) {
+	op, err := a.Client.Authorize(ctx, key, accountID, amountKopecks, currency)
+	if err != nil {
+		return saga.BankOperation{}, err
+	}
+	return saga.BankOperation{OperationID: op.OperationID, Status: op.Status}, nil
+}
+
+func (a SagaClient) Capture(ctx context.Context, key string, authorizeOperationID uuid.UUID) (saga.BankOperation, error) {
+	op, err := a.Client.Capture(ctx, key, authorizeOperationID)
+	if err != nil {
+		return saga.BankOperation{}, err
+	}
+	return saga.BankOperation{OperationID: op.OperationID, Status: op.Status}, nil
+}
