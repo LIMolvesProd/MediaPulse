@@ -18,6 +18,20 @@ final class ReportQuota
      */
     public function sourceForNewReport(int $workspaceId): ReportQuotaSource
     {
+        $available = $this->available($workspaceId);
+        if ($available['free'] > 0) {
+            return ReportQuotaSource::Free;
+        }
+        if ($available['paid'] > 0) {
+            return ReportQuotaSource::Paid;
+        }
+
+        throw new ReportQuotaExhausted("Report quota exhausted for workspace {$workspaceId}.");
+    }
+
+    /** @return array{free: int, paid: int} */
+    public function available(int $workspaceId): array
+    {
         $used = DB::table('report_snapshots')
             ->where('workspace_id', $workspaceId)
             ->whereIn('quota_source', [ReportQuotaSource::Free->value, ReportQuotaSource::Paid->value])
@@ -26,19 +40,14 @@ final class ReportQuota
             ->selectRaw('quota_source, COUNT(*) AS total')
             ->pluck('total', 'quota_source');
 
-        if ((int) $used->get(ReportQuotaSource::Free->value, 0) < self::FREE_REPORTS) {
-            return ReportQuotaSource::Free;
-        }
-
         $purchased = DB::table('package_orders')
             ->where('workspace_id', $workspaceId)
             ->where('package_status', 'active')
             ->sum('report_count');
 
-        if ((int) $used->get(ReportQuotaSource::Paid->value, 0) < $purchased) {
-            return ReportQuotaSource::Paid;
-        }
-
-        throw new ReportQuotaExhausted("Report quota exhausted for workspace {$workspaceId}.");
+        return [
+            'free' => max(0, self::FREE_REPORTS - (int) $used->get(ReportQuotaSource::Free->value, 0)),
+            'paid' => max(0, (int) $purchased - (int) $used->get(ReportQuotaSource::Paid->value, 0)),
+        ];
     }
 }
