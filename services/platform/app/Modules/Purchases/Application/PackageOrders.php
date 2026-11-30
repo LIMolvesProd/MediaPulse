@@ -11,6 +11,18 @@ use stdClass;
 
 final class PackageOrders
 {
+    public function activeForWorkspace(int $workspaceId): ?stdClass
+    {
+        return DB::table('package_orders')->where('workspace_id', $workspaceId)
+            ->whereIn('status', ['created', 'processing'])->first();
+    }
+
+    public function findForWorkspace(int $workspaceId, string $orderId): ?stdClass
+    {
+        return DB::table('package_orders')->where('workspace_id', $workspaceId)
+            ->where('id', strtolower($orderId))->first();
+    }
+
     /** @return array<string, scalar|null> */
     public function create(int $workspaceId, string $packageCode, string $key): array
     {
@@ -29,7 +41,7 @@ final class PackageOrders
                 return $this->response($previous);
             }
 
-            $activeOrder = (clone $orders)->whereIn('status', ['created', 'processing'])->value('id');
+            $activeOrder = $this->activeForWorkspace($workspaceId)?->id;
             if ($activeOrder !== null) {
                 throw new PurchaseError(409, 'active_order_exists', 'The workspace already has an active order.', (string) $activeOrder);
             }
