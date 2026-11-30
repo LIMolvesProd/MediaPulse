@@ -29,3 +29,6 @@ jobs:
 
       - name: Validate the Platform package commands
         run: npx --yes @redocly/cli@2.82.0 lint --config contracts/redocly.yaml contracts/openapi/package-orders.yaml
+
+      - name: Validate the Payments API
+        run: npx --yes @redocly/cli@2.82.0 lint --config contracts/redocly.yaml contracts/openapi/payments.yaml

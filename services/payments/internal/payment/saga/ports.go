@@ -1,0 +1,35 @@
+package saga
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"mediapulse/services/payments/internal/payment/domain"
+)
+
+type BankClient interface {
+	Authorize(ctx context.Context, key, accountID string, amountKopecks int64, currency string) (BankOperation, error)
+	Capture(ctx context.Context, key string, authorizeOperationID uuid.UUID) (BankOperation, error)
+}
+
+type BankOperation struct {
+	OperationID string
+	Status      string
+}
+
+type PlatformClient interface {
+	Reserve(ctx context.Context, key string, orderID, paymentID uuid.UUID) error
+	Activate(ctx context.Context, key string, orderID, paymentID uuid.UUID) error
+}
+
+type PaymentStore interface {
+	GetByID(ctx context.Context, id uuid.UUID) (domain.Payment, error)
+	UpdateState(ctx context.Context, id uuid.UUID, state domain.State, lastStep *string) (domain.Payment, error)
+}
+
+type StepStore interface {
+	Upsert(ctx context.Context, step Step) error
+	Get(ctx context.Context, paymentID uuid.UUID, step StepName) (Step, error)
+	List(ctx context.Context, paymentID uuid.UUID) ([]Step, error)
+}

@@ -39,13 +39,20 @@ func (w *metricsResponseWriter) WriteHeader(code int) {
 
 // RouteLabel maps a path to a low-cardinality handler label.
 func RouteLabel(path string) string {
-	switch path {
-	case "/health":
+	switch {
+	case path == "/health":
 		return "health"
-	case "/ready":
+	case path == "/ready":
 		return "ready"
-	case "/metrics":
+	case path == "/metrics":
 		return "metrics"
+	case path == "/payments":
+		return "payments_create"
+	case len(path) > len("/payments/") && path[:len("/payments/")] == "/payments/" &&
+		len(path) > len("/execute") && path[len(path)-len("/execute"):] == "/execute":
+		return "payments_execute"
+	case len(path) > len("/payments/") && path[:len("/payments/")] == "/payments/":
+		return "payments_get"
 	default:
 		return "other"
 	}

@@ -1,0 +1,244 @@
+openapi: 3.1.1
+info:
+  title: MediaPulse Payments API
+  version: 1.0.0
+  description: >
+    Create and read payments linked to Platform package orders. Amounts are
+    integer kopecks. One order maps to at most one payment.
+
+    POST /payments requires Idempotency-Key. Repeating the same key with the
+    same body returns the original payment. Reusing the key with a different
+    body returns 409 idempotency_conflict. PostgreSQL enforces uniqueness;
+    Redis may cache successful create responses and must not be required for
+    correct idempotency.
+
+    When bank and Platform URLs are configured, create/execute runs the purchase
+    saga authorize → reserve → capture → activate. Each step uses a stable
+    idempotency key derived from the payment id. Progress is stored per step;
+    an unknown outcome stops the saga until a later execute retry.
+paths:
+  /payments:
+    post:
+      operationId: createPayment
+      summary: Create a payment for an order
+      description: >
+        Creates a payment in state pending and starts the purchase saga when
+        bank/Platform are configured. A second create for the same order
+        returns 409 order_payment_exists unless it is an idempotent replay,
+        which continues the saga with the same step keys.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+            examples:
+              package:
+                value:
+                  order_id: '6524cf89-9278-42ff-8311-c6ef2be48705'
+                  amount_kopecks: 50000
+                  currency: RUB
+                  bank_account_id: acct-demo
+      responses:
+        '201':
+          description: Payment created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '200':
+          description: Idempotent replay of a previous create with the same key and body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /payments/{payment_id}:
+    get:
+      operationId: getPayment
+      summary: Read a payment by id
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: '700cabc9-e5d4-4713-96f9-1773c5874315'
+      responses:
+        '200':
+          description: Payment found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+              examples:
+                pending:
+                  value:
+                    id: '700cabc9-e5d4-4713-96f9-1773c5874315'
+                    order_id: '6524cf89-9278-42ff-8311-c6ef2be48705'
+                    amount_kopecks: 50000
+                    currency: RUB
+                    state: pending
+                    bank_account_id: acct-demo
+                    last_confirmed_step: null
+                    created_at: '2026-11-30T04:00:00Z'
+                    updated_at: '2026-11-30T04:00:00Z'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/{payment_id}/execute:
+    post:
+      operationId: executePayment
+      summary: Continue the purchase saga
+      description: >
+        Runs remaining happy-path steps using stable per-step idempotency keys.
+        Safe to retry. Stops after declined or unknown outcomes while keeping
+        the last confirmed step.
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Current payment after attempting saga progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{1,128}$'
+      example: order-6524cf89-create-payment
+  schemas:
+    Currency:
+      type: string
+      enum: [RUB]
+    PaymentState:
+      type: string
+      enum: [pending, held, captured, declined, voided, refunded]
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [order_id, amount_kopecks, currency, bank_account_id]
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        amount_kopecks:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        bank_account_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+    Payment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - order_id
+        - amount_kopecks
+        - currency
+        - state
+        - bank_account_id
+        - last_confirmed_step
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        amount_kopecks:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        state:
+          $ref: '#/components/schemas/PaymentState'
+        bank_account_id:
+          type: string
+          minLength: 1
+        last_confirmed_step:
+          type: [string, 'null']
+          enum: [authorize, reserve, capture, activate, null]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+  responses:
+    InvalidRequest:
+      description: Invalid headers, path, or body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_request
+            message: The request does not match the contract.
+    NotFound:
+      description: Payment was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: not_found
+            message: The requested payment was not found.
+    Conflict:
+      description: Idempotency key reused with a different body, or order already has a payment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            idempotency:
+              value:
+                code: idempotency_conflict
+                message: Idempotency-Key was reused with a different request.
+            orderExists:
+              value:
+                code: order_payment_exists
+                message: This order already has a payment.
