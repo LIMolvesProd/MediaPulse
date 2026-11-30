@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Modules\Reporting\Application\RequestReport;
+use App\Modules\Reporting\Domain\ReportQuotaExhausted;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -26,6 +27,10 @@ final class GenerateReportCommand extends Command
 
         try {
             $reportId = $reports->run($workspace);
+        } catch (ReportQuotaExhausted $error) {
+            $this->error($error->getMessage());
+
+            return self::FAILURE;
         } catch (Throwable $error) {
             report($error);
             $this->error('Could not queue the report.');
