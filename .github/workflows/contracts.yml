@@ -44,8 +44,11 @@ jobs:
           persist-credentials: false
 
       - name: Validate payment.state_changed example against schema
-        run: >
-          npx --yes ajv-cli@5.0.0 validate
-          --spec=draft2020
-          -s contracts/events/payments/v1/payment-state-changed.schema.json
-          -d contracts/examples/payment-state-changed.json
+        run: |
+          mkdir -p /tmp/ajv-validate
+          cd /tmp/ajv-validate
+          npm init -y >/dev/null
+          npm install --no-package-lock ajv-cli@5.0.0 ajv-formats@3.0.1
+          npx ajv validate --spec=draft2020 -c ajv-formats \
+            -s "$GITHUB_WORKSPACE/contracts/events/payments/v1/payment-state-changed.schema.json" \
+            -d "$GITHUB_WORKSPACE/contracts/examples/payment-state-changed.json"
