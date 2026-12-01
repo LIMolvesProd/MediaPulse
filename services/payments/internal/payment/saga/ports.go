@@ -46,5 +46,7 @@ type RecoveryStore interface {
 type StepStore interface {
 	Upsert(ctx context.Context, step Step) error
 	Get(ctx context.Context, paymentID uuid.UUID, step StepName) (Step, error)
+	GetByIdempotencyKey(ctx context.Context, key string) (Step, error)
+	GetByExternalRef(ctx context.Context, externalRef string) (Step, error)
 	List(ctx context.Context, paymentID uuid.UUID) ([]Step, error)
 }

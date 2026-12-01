@@ -32,6 +32,15 @@ go run ./cmd/api
 go run ./cmd/worker
 ```
 
+## Bank webhooks (4.4)
+
+`POST /webhooks/bank` принимает подписанные уведомления банка (`X-Bank-Signature: sha256=...`).
+Повтор с тем же `notification_id` возвращает `duplicate: true` и не меняет состояние повторно.
+
+Simulator шлёт webhook после authorize/capture/void/refund, если заданы
+`PAYMENTS_BANK_WEBHOOK_URL` и `BANK_WEBHOOK_SECRET`. Повторная доставка:
+`POST /bank/operations/{operation_id}/notify`.
+
 ## Worker (Outbox → Kafka, Saga recovery)
 
 `cmd/worker` публикует `payment.state_changed` из Outbox и продолжает незавершённые Saga с backoff / компенсациями (`void` / `cancel` / `refund`). Несколько воркеров безопасны за счёт `FOR UPDATE SKIP LOCKED`.

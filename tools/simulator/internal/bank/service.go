@@ -11,9 +11,10 @@ import (
 )
 
 type Service struct {
-	store Store
-	now   func() time.Time
-	newID func() uuid.UUID
+	store    Store
+	notifier *Notifier
+	now      func() time.Time
+	newID    func() uuid.UUID
 }
 
 func NewService(store Store) *Service {
@@ -22,6 +23,30 @@ func NewService(store Store) *Service {
 		now:   func() time.Time { return time.Now().UTC() },
 		newID: uuid.New,
 	}
+}
+
+func (s *Service) SetNotifier(n *Notifier) {
+	s.notifier = n
+}
+
+func (s *Service) notify(op Operation) {
+	if s.notifier != nil {
+		s.notifier.NotifyAsync(op)
+	}
+}
+
+func (s *Service) DeliverWebhook(ctx context.Context, operationID uuid.UUID) (Operation, error) {
+	op, err := s.GetOperation(ctx, operationID)
+	if err != nil {
+		return Operation{}, err
+	}
+	if s.notifier == nil || !s.notifier.Enabled() {
+		return Operation{}, ErrUnavailable
+	}
+	if err := s.notifier.Notify(ctx, op); err != nil {
+		return Operation{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return op, nil
 }
 
 func (s *Service) EnsureSeedAccount(ctx context.Context, accountID string, availableKopecks int64) error {
@@ -101,6 +126,9 @@ func (s *Service) Authorize(ctx context.Context, key string, req AuthorizeReques
 		out = op
 		return nil
 	})
+	if err == nil {
+		s.notify(out)
+	}
 	return out, err
 }
 
@@ -181,6 +209,9 @@ func (s *Service) Capture(ctx context.Context, key string, req CaptureRequest) (
 		out = op
 		return nil
 	})
+	if err == nil {
+		s.notify(out)
+	}
 	return out, err
 }
 
@@ -262,6 +293,9 @@ func (s *Service) Void(ctx context.Context, key string, req VoidRequest) (Operat
 		out = op
 		return nil
 	})
+	if err == nil {
+		s.notify(out)
+	}
 	return out, err
 }
 
@@ -335,6 +369,9 @@ func (s *Service) Refund(ctx context.Context, key string, req RefundRequest) (Op
 		out = op
 		return nil
 	})
+	if err == nil {
+		s.notify(out)
+	}
 	return out, err
 }
 

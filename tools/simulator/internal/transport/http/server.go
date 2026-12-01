@@ -50,6 +50,7 @@ func NewServer(port string, logger *slog.Logger, sourcesH *sources.Handlers, ban
 		mux.HandleFunc("POST /bank/capture", bankH.Capture)
 		mux.HandleFunc("POST /bank/void", bankH.Void)
 		mux.HandleFunc("POST /bank/refund", bankH.Refund)
+		mux.HandleFunc("POST /bank/operations/{operation_id}/notify", bankH.NotifyOperation)
 	}
 
 	return &Server{

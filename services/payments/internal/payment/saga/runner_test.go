@@ -92,6 +92,22 @@ func (m *memSteps) Get(_ context.Context, _ uuid.UUID, step StepName) (Step, err
 	}
 	return s, nil
 }
+func (m *memSteps) GetByIdempotencyKey(_ context.Context, key string) (Step, error) {
+	for _, s := range m.data {
+		if s.IdempotencyKey == key {
+			return s, nil
+		}
+	}
+	return Step{}, domain.ErrNotFound
+}
+func (m *memSteps) GetByExternalRef(_ context.Context, externalRef string) (Step, error) {
+	for _, s := range m.data {
+		if s.ExternalRef == externalRef {
+			return s, nil
+		}
+	}
+	return Step{}, domain.ErrNotFound
+}
 func (m *memSteps) List(context.Context, uuid.UUID) ([]Step, error) {
 	out := make([]Step, 0, len(m.data))
 	for _, name := range []StepName{StepAuthorize, StepReserve, StepCapture, StepActivate, StepCancel, StepVoid, StepRefund} {

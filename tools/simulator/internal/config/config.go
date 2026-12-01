@@ -24,6 +24,10 @@ type Config struct {
 	DBMinConns         int32  `env:"DB_MIN_CONNS" envDefault:"1"`
 	BankSeedAccountID  string `env:"BANK_SEED_ACCOUNT_ID" envDefault:"acct-demo"`
 	BankSeedBalanceKop int64  `env:"BANK_SEED_BALANCE_KOPECKS" envDefault:"1000000"`
+
+	// Bank → Payments webhook (4.4). Both required to enable delivery/redelivery.
+	PaymentsBankWebhookURL string `env:"PAYMENTS_BANK_WEBHOOK_URL"`
+	BankWebhookSecret      string `env:"BANK_WEBHOOK_SECRET"`
 }
 
 func Load() (*Config, error) {

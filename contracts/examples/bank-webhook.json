@@ -1,0 +1,14 @@
+{
+  "notification_id": "11111111-1111-4111-8111-111111111111",
+  "occurred_at": "2026-12-01T12:00:00Z",
+  "operation": {
+    "operation_id": "11111111-1111-4111-8111-111111111111",
+    "account_id": "acct-demo",
+    "type": "authorize",
+    "status": "succeeded",
+    "amount_kopecks": 50000,
+    "currency": "RUB",
+    "parent_operation_id": null,
+    "idempotency_key": "700cabc9-e5d4-4713-96f9-1773c5874315-authorize"
+  }
+}

@@ -16,6 +16,10 @@ info:
     saga authorize → reserve → capture → activate. Each step uses a stable
     idempotency key derived from the payment id. Progress is stored per step;
     an unknown outcome stops the saga until a later execute retry.
+
+    POST /webhooks/bank accepts signed bank operation notifications. Replays
+    with the same notification_id are acknowledged without a second business
+    effect. Signature is HMAC-SHA256 of the raw body: X-Bank-Signature: sha256=<hex>.
 paths:
   /payments:
     post:
@@ -124,6 +128,80 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /webhooks/bank:
+    post:
+      operationId: receiveBankWebhook
+      summary: Receive a bank operation notification
+      description: >
+        Verifies X-Bank-Signature and stores the notification. The first delivery
+        may confirm an unknown saga step matched by operation_id or idempotency_key.
+        A repeat with the same notification_id returns 200 with duplicate=true and
+        does not change payment state again.
+      parameters:
+        - name: X-Bank-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^sha256=[0-9a-f]{64}$'
+          example: sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankWebhookNotification'
+            examples:
+              authorizeSucceeded:
+                value:
+                  notification_id: '11111111-1111-4111-8111-111111111111'
+                  occurred_at: '2026-12-01T12:00:00Z'
+                  operation:
+                    operation_id: '11111111-1111-4111-8111-111111111111'
+                    account_id: acct-demo
+                    type: authorize
+                    status: succeeded
+                    amount_kopecks: 50000
+                    currency: RUB
+                    parent_operation_id: null
+                    idempotency_key: 700cabc9-e5d4-4713-96f9-1773c5874315-authorize
+      responses:
+        '200':
+          description: Notification accepted or idempotent replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankWebhookAck'
+              examples:
+                first:
+                  value:
+                    accepted: true
+                    duplicate: false
+                replay:
+                  value:
+                    accepted: true
+                    duplicate: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          description: Missing or invalid bank signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: invalid_signature
+                message: Bank webhook signature is invalid.
+        '503':
+          description: Bank webhook secret is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: unavailable
+                message: Bank webhook handling is not configured.
+
 components:
   parameters:
     IdempotencyKey:
@@ -192,13 +270,74 @@ components:
           minLength: 1
         last_confirmed_step:
           type: [string, 'null']
-          enum: [authorize, reserve, capture, activate, null]
+          enum: [authorize, reserve, capture, activate, void, cancel, refund, null]
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+    BankWebhookNotification:
+      type: object
+      additionalProperties: false
+      required: [notification_id, occurred_at, operation]
+      properties:
+        notification_id:
+          type: string
+          format: uuid
+          description: Stable id for this notification. Redelivery must reuse it.
+        occurred_at:
+          type: string
+          format: date-time
+        operation:
+          $ref: '#/components/schemas/BankWebhookOperation'
+    BankWebhookOperation:
+      type: object
+      additionalProperties: false
+      required:
+        - operation_id
+        - account_id
+        - type
+        - status
+        - amount_kopecks
+        - currency
+        - parent_operation_id
+        - idempotency_key
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          minLength: 1
+        type:
+          type: string
+          enum: [authorize, capture, void, refund]
+        status:
+          type: string
+          enum: [succeeded, declined]
+        amount_kopecks:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          $ref: '#/components/schemas/Currency'
+        parent_operation_id:
+          type: [string, 'null']
+          format: uuid
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 128
+    BankWebhookAck:
+      type: object
+      additionalProperties: false
+      required: [accepted, duplicate]
+      properties:
+        accepted:
+          type: boolean
+        duplicate:
+          type: boolean
     Error:
       type: object
       additionalProperties: false

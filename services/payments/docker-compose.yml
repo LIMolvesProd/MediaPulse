@@ -83,6 +83,7 @@ services:
       PLATFORM_BASE_URL: ""
       PLATFORM_PURCHASE_TOKEN: ""
       HTTP_CLIENT_TIMEOUT: 5s
+      BANK_WEBHOOK_SECRET: dev-bank-webhook-secret
     depends_on:
       postgres:
         condition: service_healthy
@@ -159,6 +160,8 @@ services:
       DB_MIN_CONNS: "1"
       BANK_SEED_ACCOUNT_ID: acct-demo
       BANK_SEED_BALANCE_KOPECKS: "1000000"
+      PAYMENTS_BANK_WEBHOOK_URL: http://api:8080/webhooks/bank
+      BANK_WEBHOOK_SECRET: dev-bank-webhook-secret
     depends_on:
       simulator-db:
         condition: service_healthy

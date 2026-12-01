@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"mediapulse/services/payments/internal/payment/domain"
+	"mediapulse/services/payments/internal/payment/saga"
 )
 
 type PurchaseRunner interface {
@@ -21,12 +22,15 @@ type PurchaseRunner interface {
 }
 
 type Service struct {
-	repo     Repository
-	cache    IdempotencyCache
-	purchase PurchaseRunner
-	log      *slog.Logger
-	now      func() time.Time
-	newID    func() uuid.UUID
+	repo          Repository
+	cache         IdempotencyCache
+	purchase      PurchaseRunner
+	webhookSecret string
+	webhookInbox  BankWebhookInbox
+	webhookSteps  saga.StepStore
+	log           *slog.Logger
+	now           func() time.Time
+	newID         func() uuid.UUID
 }
 
 func NewService(repo Repository, cache IdempotencyCache, log *slog.Logger) *Service {

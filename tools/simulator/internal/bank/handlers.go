@@ -133,6 +133,23 @@ func (h *Handlers) Void(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, op.ToDTO())
 }
 
+func (h *Handlers) NotifyOperation(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("operation_id"))
+	if err != nil {
+		writeBankErr(w, ErrInvalidRequest)
+		return
+	}
+	op, err := h.svc.DeliverWebhook(r.Context(), id)
+	if err != nil {
+		writeBankErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"delivered":       true,
+		"notification_id": op.OperationID.String(),
+	})
+}
+
 func (h *Handlers) Refund(w http.ResponseWriter, r *http.Request) {
 	key, ok := idempotencyKey(r)
 	if !ok {
@@ -192,6 +209,8 @@ func writeBankErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, apiError{Code: "idempotency_conflict", Message: "Idempotency-Key was reused with a different request."})
 	case errors.Is(err, ErrInvalidRequest):
 		writeJSON(w, http.StatusBadRequest, apiError{Code: "invalid_request", Message: "The request does not match the contract."})
+	case errors.Is(err, ErrUnavailable):
+		writeJSON(w, http.StatusServiceUnavailable, apiError{Code: "unavailable", Message: "Payments bank webhook URL is not configured."})
 	default:
 		writeJSON(w, http.StatusInternalServerError, apiError{Code: "internal_error", Message: "Unexpected bank error."})
 	}
