@@ -45,6 +45,7 @@ func (r *Runner) Enabled() bool {
 }
 
 // Run continues the happy-path purchase until completed, declined, or an unknown outcome.
+// Unknown/failed steps are retried (idempotent keys); declined steps stop the saga.
 func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, []Step, error) {
 	if !r.Enabled() {
 		return domain.Payment{}, nil, ErrNotConfigured
@@ -53,6 +54,10 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 	payment, err := r.payments.GetByID(ctx, paymentID)
 	if err != nil {
 		return domain.Payment{}, nil, err
+	}
+	if isTerminal(payment.State) {
+		existing, listErr := r.steps.List(ctx, paymentID)
+		return payment, existing, listErr
 	}
 
 	existing, err := r.steps.List(ctx, paymentID)
@@ -77,7 +82,7 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 			case StatusDeclined:
 				return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
 			case StatusUnknown, StatusFailed:
-				return payment, mapValues(byName), fmt.Errorf("%w: %s is %s", ErrStopped, name, step.Status)
+				// Retry with the same idempotency key.
 			}
 		}
 
@@ -87,9 +92,6 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 		payment = pay
 
 		if runErr != nil || step.Status != StatusSucceeded {
-			if step.Status == StatusSucceeded {
-				return payment, mapValues(byName), runErr
-			}
 			if step.Status == StatusDeclined {
 				return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
 			}
@@ -101,6 +103,82 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 	}
 
 	return payment, mapValues(byName), nil
+}
+
+// Compensate cancels the package when needed and voids or refunds money after retries are exhausted.
+func (r *Runner) Compensate(ctx context.Context, paymentID uuid.UUID) (domain.Payment, []Step, error) {
+	if !r.Enabled() {
+		return domain.Payment{}, nil, ErrNotConfigured
+	}
+
+	payment, err := r.payments.GetByID(ctx, paymentID)
+	if err != nil {
+		return domain.Payment{}, nil, err
+	}
+	if isTerminal(payment.State) {
+		existing, listErr := r.steps.List(ctx, paymentID)
+		return payment, existing, listErr
+	}
+
+	existing, err := r.steps.List(ctx, paymentID)
+	if err != nil {
+		return domain.Payment{}, nil, err
+	}
+	byName := map[StepName]Step{}
+	for _, step := range existing {
+		byName[step.Step] = step
+	}
+
+	auth, hasAuth := byName[StepAuthorize]
+	reserve, hasReserve := byName[StepReserve]
+	capture, hasCapture := byName[StepCapture]
+
+	switch {
+	case payment.State == domain.StateCaptured || (hasCapture && capture.Status == StatusSucceeded):
+		if hasReserve && reserve.Status == StatusSucceeded {
+			step, pay, runErr := r.runCancel(ctx, payment)
+			_ = r.steps.Upsert(ctx, step)
+			byName[StepCancel] = step
+			payment = pay
+			if runErr != nil || step.Status != StatusSucceeded {
+				return payment, mapCompValues(byName), fmt.Errorf("%w: cancel: %v", ErrStopped, runErr)
+			}
+		}
+		step, pay, runErr := r.runRefund(ctx, payment, capture.ExternalRef)
+		_ = r.steps.Upsert(ctx, step)
+		byName[StepRefund] = step
+		payment = pay
+		if runErr != nil || step.Status != StatusSucceeded {
+			return payment, mapCompValues(byName), fmt.Errorf("%w: refund: %v", ErrStopped, runErr)
+		}
+
+	case payment.State == domain.StateHeld || (hasAuth && auth.Status == StatusSucceeded):
+		if hasReserve && reserve.Status == StatusSucceeded {
+			step, pay, runErr := r.runCancel(ctx, payment)
+			_ = r.steps.Upsert(ctx, step)
+			byName[StepCancel] = step
+			payment = pay
+			if runErr != nil || step.Status != StatusSucceeded {
+				return payment, mapCompValues(byName), fmt.Errorf("%w: cancel: %v", ErrStopped, runErr)
+			}
+		}
+		step, pay, runErr := r.runVoid(ctx, payment, auth.ExternalRef)
+		_ = r.steps.Upsert(ctx, step)
+		byName[StepVoid] = step
+		payment = pay
+		if runErr != nil || step.Status != StatusSucceeded {
+			return payment, mapCompValues(byName), fmt.Errorf("%w: void: %v", ErrStopped, runErr)
+		}
+
+	default:
+		updated, updErr := r.payments.UpdateState(ctx, payment.ID, domain.StateDeclined, nil)
+		if updErr != nil {
+			return payment, mapCompValues(byName), updErr
+		}
+		payment = prefer(updated, payment)
+	}
+
+	return payment, mapCompValues(byName), nil
 }
 
 func (r *Runner) runStep(ctx context.Context, payment domain.Payment, name StepName, authorizeRef string) (Step, domain.Payment, error) {
@@ -180,6 +258,95 @@ func (r *Runner) runStep(ctx context.Context, payment domain.Payment, name StepN
 	}
 }
 
+func (r *Runner) runCancel(ctx context.Context, payment domain.Payment) (Step, domain.Payment, error) {
+	key := StepKey(payment.ID, StepCancel)
+	step := Step{
+		PaymentID:      payment.ID,
+		Step:           StepCancel,
+		IdempotencyKey: key,
+		ConfirmedAt:    r.now(),
+	}
+	if err := r.platform.Cancel(ctx, key, payment.OrderID, payment.ID); err != nil {
+		step.Status = StatusUnknown
+		step.Detail = err.Error()
+		return step, payment, err
+	}
+	step.Status = StatusSucceeded
+	updated, err := r.payments.UpdateState(ctx, payment.ID, payment.State, stepNamePtr(StepCancel))
+	return step, prefer(updated, payment), err
+}
+
+func (r *Runner) runVoid(ctx context.Context, payment domain.Payment, authorizeRef string) (Step, domain.Payment, error) {
+	key := StepKey(payment.ID, StepVoid)
+	step := Step{
+		PaymentID:      payment.ID,
+		Step:           StepVoid,
+		IdempotencyKey: key,
+		ConfirmedAt:    r.now(),
+	}
+	authID, err := uuid.Parse(authorizeRef)
+	if err != nil {
+		step.Status = StatusFailed
+		step.Detail = "missing authorize operation id"
+		return step, payment, err
+	}
+	op, err := r.bank.Void(ctx, key, authID)
+	if err != nil {
+		step.Status = StatusUnknown
+		step.Detail = err.Error()
+		return step, payment, err
+	}
+	step.ExternalRef = op.OperationID
+	if op.Status != "succeeded" {
+		step.Status = StatusDeclined
+		step.Detail = "bank void " + op.Status
+		return step, payment, nil
+	}
+	step.Status = StatusSucceeded
+	updated, err := r.payments.UpdateState(ctx, payment.ID, domain.StateVoided, stepNamePtr(StepVoid))
+	return step, prefer(updated, payment), err
+}
+
+func (r *Runner) runRefund(ctx context.Context, payment domain.Payment, captureRef string) (Step, domain.Payment, error) {
+	key := StepKey(payment.ID, StepRefund)
+	step := Step{
+		PaymentID:      payment.ID,
+		Step:           StepRefund,
+		IdempotencyKey: key,
+		ConfirmedAt:    r.now(),
+	}
+	capID, err := uuid.Parse(captureRef)
+	if err != nil {
+		step.Status = StatusFailed
+		step.Detail = "missing capture operation id"
+		return step, payment, err
+	}
+	op, err := r.bank.Refund(ctx, key, capID)
+	if err != nil {
+		step.Status = StatusUnknown
+		step.Detail = err.Error()
+		return step, payment, err
+	}
+	step.ExternalRef = op.OperationID
+	if op.Status != "succeeded" {
+		step.Status = StatusDeclined
+		step.Detail = "bank refund " + op.Status
+		return step, payment, nil
+	}
+	step.Status = StatusSucceeded
+	updated, err := r.payments.UpdateState(ctx, payment.ID, domain.StateRefunded, stepNamePtr(StepRefund))
+	return step, prefer(updated, payment), err
+}
+
+func isTerminal(state domain.State) bool {
+	switch state {
+	case domain.StateDeclined, domain.StateVoided, domain.StateRefunded:
+		return true
+	default:
+		return false
+	}
+}
+
 func stepNamePtr(s StepName) *string {
 	v := string(s)
 	return &v
@@ -195,6 +362,17 @@ func prefer(updated domain.Payment, fallback domain.Payment) domain.Payment {
 func mapValues(in map[StepName]Step) []Step {
 	out := make([]Step, 0, len(HappyPath))
 	for _, name := range HappyPath {
+		if step, ok := in[name]; ok {
+			out = append(out, step)
+		}
+	}
+	return out
+}
+
+func mapCompValues(in map[StepName]Step) []Step {
+	order := []StepName{StepAuthorize, StepReserve, StepCapture, StepActivate, StepCancel, StepVoid, StepRefund}
+	out := make([]Step, 0, len(order))
+	for _, name := range order {
 		if step, ok := in[name]; ok {
 			out = append(out, step)
 		}

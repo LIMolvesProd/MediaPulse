@@ -13,6 +13,9 @@ const (
 	StepReserve   StepName = "reserve"
 	StepCapture   StepName = "capture"
 	StepActivate  StepName = "activate"
+	StepVoid      StepName = "void"
+	StepCancel    StepName = "cancel"
+	StepRefund    StepName = "refund"
 )
 
 var HappyPath = []StepName{StepAuthorize, StepReserve, StepCapture, StepActivate}

@@ -26,10 +26,15 @@ docker compose --profile obs up -d --build
 ## Локально без образа API
 
 ```powershell
-docker compose up -d postgres
+docker compose up -d postgres redis kafka simulator
 Copy-Item .env.example .env
 go run ./cmd/api
+go run ./cmd/worker
 ```
+
+## Worker (Outbox → Kafka, Saga recovery)
+
+`cmd/worker` публикует `payment.state_changed` из Outbox и продолжает незавершённые Saga с backoff / компенсациями (`void` / `cancel` / `refund`). Несколько воркеров безопасны за счёт `FOR UPDATE SKIP LOCKED`.
 
 ## Эндпоинты и наблюдаемость
 
