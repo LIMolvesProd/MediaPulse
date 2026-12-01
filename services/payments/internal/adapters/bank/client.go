@@ -56,6 +56,20 @@ func (c *Client) Capture(ctx context.Context, key string, authorizeOperationID u
 	return c.postOperation(ctx, "/bank/capture", key, body)
 }
 
+func (c *Client) Void(ctx context.Context, key string, authorizeOperationID uuid.UUID) (Operation, error) {
+	body := map[string]any{
+		"authorize_operation_id": authorizeOperationID.String(),
+	}
+	return c.postOperation(ctx, "/bank/void", key, body)
+}
+
+func (c *Client) Refund(ctx context.Context, key string, captureOperationID uuid.UUID) (Operation, error) {
+	body := map[string]any{
+		"capture_operation_id": captureOperationID.String(),
+	}
+	return c.postOperation(ctx, "/bank/refund", key, body)
+}
+
 func (c *Client) postOperation(ctx context.Context, path, key string, body any) (Operation, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
