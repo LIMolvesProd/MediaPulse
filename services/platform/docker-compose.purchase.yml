@@ -5,6 +5,9 @@ services:
   simulator-db:
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "simulator", "-d", "simulator"]
+  kafka:
+    environment:
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://kafka:9093
   api:
     extra_hosts:
       - "host.docker.internal:host-gateway"

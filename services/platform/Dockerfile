@@ -1,10 +1,10 @@
 FROM php:8.5.12-apache-bookworm AS php-runtime
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq-dev \
+    && apt-get install -y --no-install-recommends libpq-dev librdkafka-dev \
     && docker-php-ext-install pdo_pgsql sockets pcntl \
-    && pecl install apcu-5.1.28 \
-    && docker-php-ext-enable apcu \
+    && pecl install apcu-5.1.28 rdkafka-6.0.5 \
+    && docker-php-ext-enable apcu rdkafka \
     && a2enmod rewrite \
     && rm -rf /tmp/pear /var/lib/apt/lists/*
 
