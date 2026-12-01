@@ -48,6 +48,8 @@ func RouteLabel(path string) string {
 		return "metrics"
 	case path == "/payments":
 		return "payments_create"
+	case path == "/webhooks/bank":
+		return "webhooks_bank"
 	case len(path) > len("/payments/") && path[:len("/payments/")] == "/payments/" &&
 		len(path) > len("/execute") && path[len(path)-len("/execute"):] == "/execute":
 		return "payments_execute"

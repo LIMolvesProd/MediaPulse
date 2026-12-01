@@ -100,6 +100,36 @@ func (h *Handlers) GetPayment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toPaymentResponse(payment))
 }
 
+func (h *Handlers) BankWebhook(w http.ResponseWriter, r *http.Request) {
+	if h.payments == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "Payments are not configured.")
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "The request does not match the contract.")
+		return
+	}
+	result, err := h.payments.HandleBankWebhook(r.Context(), r.Header.Get("X-Bank-Signature"), raw)
+	if err != nil {
+		switch {
+		case errors.Is(err, application.ErrWebhookNotConfigured):
+			writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "Bank webhook handling is not configured.")
+		case errors.Is(err, application.ErrInvalidSignature):
+			writeAPIError(w, http.StatusUnauthorized, "invalid_signature", "Bank webhook signature is invalid.")
+		case errors.Is(err, domain.ErrInvalidRequest):
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "The request does not match the contract.")
+		default:
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "Unexpected payments error.")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"accepted":  result.Accepted,
+		"duplicate": result.Duplicate,
+	})
+}
+
 func (h *Handlers) ExecutePayment(w http.ResponseWriter, r *http.Request) {
 	if h.payments == nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "Payments are not configured.")

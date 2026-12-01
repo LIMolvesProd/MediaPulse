@@ -65,6 +65,12 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, scenarios
 		}
 		return nil, fmt.Errorf("seed bank account: %w", err)
 	}
+	if cfg.PaymentsBankWebhookURL != "" && cfg.BankWebhookSecret != "" {
+		bankSvc.SetNotifier(bank.NewNotifier(cfg.PaymentsBankWebhookURL, cfg.BankWebhookSecret, logger))
+		logger.Info("bank→payments webhook enabled", "url", cfg.PaymentsBankWebhookURL)
+	} else {
+		logger.Info("bank→payments webhook disabled; set PAYMENTS_BANK_WEBHOOK_URL and BANK_WEBHOOK_SECRET")
+	}
 	bankHandlers := bank.NewHandlers(bankSvc)
 
 	ready := func(c context.Context) error {

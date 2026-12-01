@@ -221,6 +221,55 @@ paths:
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
 
+  /bank/operations/{operation_id}/notify:
+    post:
+      operationId: notifyBankOperation
+      summary: Deliver or redeliver the webhook for an operation
+      description: >
+        Builds the bank webhook notification for the operation and POSTs it to
+        the configured Payments URL. notification_id equals operation_id so a
+        redelivery is an exact replay. Requires PAYMENTS_BANK_WEBHOOK_URL and
+        BANK_WEBHOOK_SECRET on the simulator.
+      parameters:
+        - name: operation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 11111111-1111-4111-8111-111111111111
+      responses:
+        '200':
+          description: Delivery attempted; Payments returned 2xx.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivered, notification_id]
+                properties:
+                  delivered:
+                    type: boolean
+                  notification_id:
+                    type: string
+                    format: uuid
+              example:
+                delivered: true
+                notification_id: 11111111-1111-4111-8111-111111111111
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          description: Webhook delivery is not configured or Payments rejected the call.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: unavailable
+                message: Payments bank webhook URL is not configured.
+
 components:
   parameters:
     AccountID:

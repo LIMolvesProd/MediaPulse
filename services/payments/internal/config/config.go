@@ -30,6 +30,7 @@ type Config struct {
 	PlatformBaseURL       string        `env:"PLATFORM_BASE_URL"`
 	PlatformPurchaseToken string        `env:"PLATFORM_PURCHASE_TOKEN"`
 	HTTPClientTimeout     time.Duration `env:"HTTP_CLIENT_TIMEOUT" envDefault:"5s"`
+	BankWebhookSecret     string        `env:"BANK_WEBHOOK_SECRET"`
 
 	// Worker / outbox / saga recovery (4.2–4.3).
 	WorkerID                 string        `env:"WORKER_ID"`

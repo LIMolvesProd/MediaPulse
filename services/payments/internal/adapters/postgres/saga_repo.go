@@ -45,6 +45,26 @@ func (r *SagaRepo) Get(ctx context.Context, paymentID uuid.UUID, step saga.StepN
 	return scanStep(row)
 }
 
+func (r *SagaRepo) GetByIdempotencyKey(ctx context.Context, key string) (saga.Step, error) {
+	row := r.pool.QueryRow(ctx, `
+		SELECT payment_id, step, status, idempotency_key, COALESCE(external_ref, ''), COALESCE(detail, ''), confirmed_at
+		FROM payments.saga_steps
+		WHERE idempotency_key = $1
+	`, key)
+	return scanStep(row)
+}
+
+func (r *SagaRepo) GetByExternalRef(ctx context.Context, externalRef string) (saga.Step, error) {
+	row := r.pool.QueryRow(ctx, `
+		SELECT payment_id, step, status, idempotency_key, COALESCE(external_ref, ''), COALESCE(detail, ''), confirmed_at
+		FROM payments.saga_steps
+		WHERE external_ref = $1
+		ORDER BY confirmed_at DESC
+		LIMIT 1
+	`, externalRef)
+	return scanStep(row)
+}
+
 func (r *SagaRepo) List(ctx context.Context, paymentID uuid.UUID) ([]saga.Step, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT payment_id, step, status, idempotency_key, COALESCE(external_ref, ''), COALESCE(detail, ''), confirmed_at
