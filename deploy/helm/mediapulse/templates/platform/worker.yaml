@@ -31,13 +31,13 @@ spec:
             - name: reports
               mountPath: /var/www/html/storage/app/private/reports
           command:
-            - php
-            - artisan
-            - queue:work
-            - rabbitmq
-            - --sleep=1
-            - --tries=3
-            - --backoff=5
-            - --timeout=120
+            - /bin/sh
+            - -c
+            - exec php artisan queue:work rabbitmq --queue="${RABBITMQ_QUEUE:-platform}.reliable,${RABBITMQ_QUEUE:-platform}" --sleep=1 --tries=3 --backoff=5 --timeout=120
+          {{- include "mediapulse.platform.env" . | nindent 10 }}
+        - name: outbox-publisher
+          image: {{ .Values.platform.image | quote }}
+          imagePullPolicy: {{ .Values.platform.pullPolicy | quote }}
+          command: ["php", "artisan", "jobs:publish-outbox"]
           {{- include "mediapulse.platform.env" . | nindent 10 }}
 {{- end }}

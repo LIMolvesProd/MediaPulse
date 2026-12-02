@@ -12,12 +12,10 @@ use App\Modules\Reporting\Application\ReportExports;
 use App\Modules\Reporting\Application\RequestReport;
 use App\Modules\Reporting\Domain\ReportQuotaExhausted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Mockery;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -38,7 +36,7 @@ final class ReportQuotaTest extends TestCase
         $this->post($url)->assertRedirect($url)->assertSessionHasErrors(['report' => 'Квота отчётов исчерпана.']);
 
         $this->assertDatabaseCount('report_snapshots', 2);
-        Queue::assertPushed(GenerateReportJob::class, 2);
+        $this->assertDatabaseCount('job_outbox', 2);
     }
 
     public function test_success_spends_quota_and_a_permanent_failure_releases_it_once(): void
@@ -65,31 +63,10 @@ final class ReportQuotaTest extends TestCase
         $this->assertDatabaseHas('report_snapshots', ['id' => $readyId, 'status' => 'ready', 'export_key' => $exportKey]);
         $this->assertDatabaseHas('report_snapshots', ['id' => $failedId, 'status' => 'failed', 'export_key' => null]);
         $reports->run($workspace->id);
-        Queue::assertPushed(GenerateReportJob::class, 3);
+        $this->assertDatabaseCount('job_outbox', 3);
 
         $this->expectException(ReportQuotaExhausted::class);
         $reports->run($workspace->id);
-    }
-
-    public function test_a_dispatch_failure_releases_the_reservation(): void
-    {
-        $workspace = Workspace::create(['name' => 'Newsroom']);
-        $reports = app(RequestReport::class);
-        $error = new RuntimeException('Broker unavailable.');
-        Bus::shouldReceive('dispatch')->once()->with(Mockery::type(GenerateReportJob::class))->andThrow($error);
-
-        try {
-            $reports->run($workspace->id);
-            self::fail('The dispatch error should reach the caller.');
-        } catch (RuntimeException $actual) {
-            self::assertSame($error, $actual);
-        }
-
-        $this->assertDatabaseHas('report_snapshots', ['workspace_id' => $workspace->id, 'status' => 'failed']);
-        Bus::fake();
-        $reports->run($workspace->id);
-        $reports->run($workspace->id);
-        Bus::assertDispatchedTimes(GenerateReportJob::class, 2);
     }
 
     public function test_only_activated_packages_add_quota_to_their_workspace(): void
