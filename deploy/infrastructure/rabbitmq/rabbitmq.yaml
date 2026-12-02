@@ -43,8 +43,8 @@ spec:
                   name: rabbitmq-auth
                   key: RABBITMQ_PASSWORD
           readinessProbe:
-            exec:
-              command: [rabbitmq-diagnostics, -q, check_port_connectivity]
+            tcpSocket:
+              port: amqp
             timeoutSeconds: 8
           volumeMounts:
             - name: data

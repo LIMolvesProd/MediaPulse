@@ -1,5 +1,8 @@
 <?php
 
+use App\Modules\Messaging\Infrastructure\ConfirmedRabbitQueue;
+use App\Modules\Messaging\Infrastructure\ManualAckRabbitJob;
+
 return [
 
     /*
@@ -33,6 +36,8 @@ return [
 
         'rabbitmq' => [
             'driver' => 'rabbitmq',
+            'worker' => ConfirmedRabbitQueue::class,
+            'options' => ['queue' => ['job' => ManualAckRabbitJob::class]],
             'queue' => env('RABBITMQ_QUEUE', 'platform'),
             'hosts' => [
                 [
