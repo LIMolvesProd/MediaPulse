@@ -32,3 +32,23 @@ jobs:
 
       - name: Validate the Payments API
         run: npx --yes @redocly/cli@2.82.0 lint --config contracts/redocly.yaml contracts/openapi/payments.yaml
+
+  events:
+    name: Validate event schemas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate payment.state_changed example against schema
+        run: |
+          mkdir -p /tmp/ajv-validate
+          cd /tmp/ajv-validate
+          npm init -y >/dev/null
+          npm install --no-package-lock ajv-cli@5.0.0 ajv-formats@3.0.1
+          npx ajv validate --spec=draft2020 -c ajv-formats \
+            -s "$GITHUB_WORKSPACE/contracts/events/payments/v1/payment-state-changed.schema.json" \
+            -d "$GITHUB_WORKSPACE/contracts/examples/payment-state-changed.json"

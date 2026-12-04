@@ -6,6 +6,8 @@ namespace Tests\Feature\Reporting;
 
 use App\Models\User;
 use App\Modules\Identity\Domain\Workspace;
+use App\Modules\Ingestion\Infrastructure\SyncMentions;
+use App\Modules\Messaging\Application\RunPlatformJob;
 use App\Modules\Reporting\Application\GenerateReportJob;
 use App\Modules\Reporting\Application\ReportExports;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -43,11 +45,13 @@ final class WorkspaceReportsTest extends TestCase
 
         $id = (string) DB::table('report_snapshots')->where('workspace_id', $workspace->id)->value('id');
         $this->assertDatabaseHas('report_snapshots', ['id' => $id, 'status' => 'queued']);
-        Queue::assertPushed(GenerateReportJob::class, static fn (GenerateReportJob $job): bool => $job->reportId === $id);
+        $outboxId = (string) DB::table('job_outbox')->where('report_id', $id)->value('id');
+        $this->artisan('jobs:publish-outbox', ['--once' => true])->assertSuccessful();
+        Queue::assertPushed(RunPlatformJob::class, static fn (RunPlatformJob $job): bool => $job->outboxId === $outboxId);
         $this->get($url)->assertOk()->assertSee('В очереди')->assertDontSee("{$id}/csv");
         $this->get("{$url}/{$id}/csv")->assertConflict();
 
-        (new GenerateReportJob($id, $workspace->id))->handle(app(ReportExports::class));
+        (new RunPlatformJob($outboxId))->handle(app(ReportExports::class), app(SyncMentions::class));
 
         $this->assertDatabaseHas('report_snapshots', ['id' => $id, 'status' => 'ready']);
         $this->get($url)->assertOk()->assertSee('Готов')->assertSee("{$id}/csv");
@@ -70,6 +74,7 @@ final class WorkspaceReportsTest extends TestCase
         Queue::fake();
         $this->post("/workspaces/{$other->id}/reports")->assertForbidden();
         Queue::assertNothingPushed();
+        $this->assertDatabaseCount('job_outbox', 0);
     }
 
     public function test_a_preexisting_summary_can_be_downloaded_and_its_source_is_escaped(): void

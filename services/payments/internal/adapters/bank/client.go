@@ -56,6 +56,46 @@ func (c *Client) Capture(ctx context.Context, key string, authorizeOperationID u
 	return c.postOperation(ctx, "/bank/capture", key, body)
 }
 
+func (c *Client) Void(ctx context.Context, key string, authorizeOperationID uuid.UUID) (Operation, error) {
+	body := map[string]any{
+		"authorize_operation_id": authorizeOperationID.String(),
+	}
+	return c.postOperation(ctx, "/bank/void", key, body)
+}
+
+func (c *Client) Refund(ctx context.Context, key string, captureOperationID uuid.UUID) (Operation, error) {
+	body := map[string]any{
+		"capture_operation_id": captureOperationID.String(),
+	}
+	return c.postOperation(ctx, "/bank/refund", key, body)
+}
+
+func (c *Client) GetOperation(ctx context.Context, operationID uuid.UUID) (Operation, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/bank/operations/"+operationID.String(), nil)
+	if err != nil {
+		return Operation{}, err
+	}
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return Operation{}, fmt.Errorf("bank request: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	payload, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode != http.StatusOK {
+		var apiErr apiError
+		_ = json.Unmarshal(payload, &apiErr)
+		return Operation{}, fmt.Errorf("bank get operation: status=%d code=%s message=%s", res.StatusCode, apiErr.Code, apiErr.Message)
+	}
+	var op Operation
+	if err := json.Unmarshal(payload, &op); err != nil {
+		return Operation{}, fmt.Errorf("bank decode: %w", err)
+	}
+	if op.OperationID == "" || op.Status == "" {
+		return Operation{}, fmt.Errorf("bank response missing fields")
+	}
+	return op, nil
+}
+
 func (c *Client) postOperation(ctx context.Context, path, key string, body any) (Operation, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {

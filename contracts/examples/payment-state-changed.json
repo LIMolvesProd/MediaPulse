@@ -1,0 +1,16 @@
+{
+  "event_id": "a3f1c8e2-4b6d-4e9a-9c1f-2d7e8a9b0c1d",
+  "event_type": "payment.state_changed",
+  "version": 1,
+  "occurred_at": "2026-12-01T12:00:00Z",
+  "aggregate_id": "700cabc9-e5d4-4713-96f9-1773c5874315",
+  "correlation_id": "order-6524cf89-create-payment",
+  "payload": {
+    "payment_id": "700cabc9-e5d4-4713-96f9-1773c5874315",
+    "order_id": "6524cf89-9278-42ff-8311-c6ef2be48705",
+    "state": "held",
+    "amount_kopecks": 50000,
+    "currency": "RUB",
+    "last_confirmed_step": "authorize"
+  }
+}

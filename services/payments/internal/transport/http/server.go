@@ -23,6 +23,7 @@ func NewServer(port string, logger *slog.Logger, handlers *Handlers) *Server {
 	mux.HandleFunc("POST /payments", handlers.CreatePayment)
 	mux.HandleFunc("GET /payments/{payment_id}", handlers.GetPayment)
 	mux.HandleFunc("POST /payments/{payment_id}/execute", handlers.ExecutePayment)
+	mux.HandleFunc("POST /webhooks/bank", handlers.BankWebhook)
 	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 
 	handler := CorrelationID(RequestLogger(logger)(metricsByPath(mux)))

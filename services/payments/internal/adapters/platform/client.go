@@ -52,6 +52,13 @@ func (c *Client) Activate(ctx context.Context, key string, orderID, paymentID uu
 	return c.post(ctx, fmt.Sprintf("/internal/orders/%s/activate", orderID), key, body)
 }
 
+func (c *Client) Cancel(ctx context.Context, key string, orderID, paymentID uuid.UUID) error {
+	body := map[string]string{
+		"payment_id": paymentID.String(),
+	}
+	return c.post(ctx, fmt.Sprintf("/internal/orders/%s/cancel", orderID), key, body)
+}
+
 func (c *Client) post(ctx context.Context, path, key string, body any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {

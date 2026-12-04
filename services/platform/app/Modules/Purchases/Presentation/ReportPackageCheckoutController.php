@@ -8,6 +8,7 @@ use App\Modules\Identity\Domain\Workspace;
 use App\Modules\Purchases\Application\PackageOrders;
 use App\Modules\Purchases\Application\PurchaseError;
 use App\Modules\Purchases\Application\ReportPackageCheckout;
+use App\Modules\Purchases\Domain\PaymentState;
 use App\Modules\Purchases\Infrastructure\PaymentsClient;
 use App\Modules\Reporting\Application\ReportQuota;
 use Illuminate\Http\Client\ConnectionException;
@@ -63,10 +64,13 @@ final class ReportPackageCheckoutController
         $order = $this->orders->findForWorkspace($workspace->id, $order);
         abort_if($order === null, 404);
 
-        $paymentState = null;
+        $paymentState = PaymentState::tryFrom((string) $order->observed_payment_state);
         if ($this->payments->configured() && $order->payment_id !== null) {
             try {
-                $paymentState = $this->payments->state($order);
+                $liveState = $this->payments->state($order);
+                if ($paymentState === null || $paymentState->canAdvanceTo($liveState)) {
+                    $paymentState = $liveState;
+                }
             } catch (ConnectionException|UnexpectedValueException $error) {
                 report($error);
             }

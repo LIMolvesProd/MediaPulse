@@ -61,16 +61,40 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, er
 	}
 
 	paymentRepo := postgres.NewPaymentRepo(db.Pgx())
+	sagaRepo := postgres.NewSagaRepo(db.Pgx())
 	payments := application.NewService(paymentRepo, cache, logger)
 
 	if cfg.BankBaseURL != "" && cfg.PlatformBaseURL != "" && cfg.PlatformPurchaseToken != "" {
-		bankClient := bank.SagaClient{Client: bank.NewClient(cfg.BankBaseURL, cfg.HTTPClientTimeout)}
+		timeout := cfg.BankTimeout
+		if timeout <= 0 {
+			timeout = cfg.HTTPClientTimeout
+		}
+		rawBank := bank.SagaClient{Client: bank.NewClient(cfg.BankBaseURL, timeout)}
+		bankClient := bank.NewResilientClient(rawBank, bank.ResilienceConfig{
+			Timeout:          timeout,
+			MaxConcurrent:    cfg.BankMaxConcurrent,
+			FailureThreshold: cfg.BankCBFailureThreshold,
+			SuccessThreshold: cfg.BankCBSuccessThreshold,
+			OpenTimeout:      cfg.BankCBOpenTimeout,
+		})
 		platformClient := platform.NewClient(cfg.PlatformBaseURL, cfg.PlatformPurchaseToken, cfg.HTTPClientTimeout)
-		runner := saga.NewRunner(paymentRepo, postgres.NewSagaRepo(db.Pgx()), bankClient, platformClient, logger)
+		runner := saga.NewRunner(paymentRepo, sagaRepo, bankClient, platformClient, logger)
 		payments.SetPurchaseRunner(saga.PurchaseAdapter{Runner: runner})
-		logger.Info("purchase saga enabled", "bank", cfg.BankBaseURL, "platform", cfg.PlatformBaseURL)
+		logger.Info("purchase saga enabled",
+			"bank", cfg.BankBaseURL,
+			"platform", cfg.PlatformBaseURL,
+			"bank_timeout", timeout,
+			"bank_max_concurrent", cfg.BankMaxConcurrent,
+		)
 	} else {
 		logger.Info("purchase saga disabled; set BANK_BASE_URL, PLATFORM_BASE_URL, PLATFORM_PURCHASE_TOKEN")
+	}
+
+	if cfg.BankWebhookSecret != "" {
+		payments.SetBankWebhook(cfg.BankWebhookSecret, postgres.NewWebhookInboxRepo(db.Pgx()), sagaRepo)
+		logger.Info("bank webhook receiver enabled")
+	} else {
+		logger.Info("BANK_WEBHOOK_SECRET empty; POST /webhooks/bank disabled")
 	}
 
 	handlers := httppkg.NewHandlers(db.Ping, payments)

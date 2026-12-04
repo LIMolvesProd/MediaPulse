@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Messaging;
 
-use App\Modules\Ingestion\Application\SyncMentionsJob;
+use App\Modules\Messaging\Application\JobOutbox;
+use App\Modules\Messaging\Application\RunPlatformJob;
 use App\Modules\Reporting\Application\GenerateReportJob;
 use App\Modules\Reporting\Application\ReportExports;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -29,10 +30,12 @@ final class PlatformJobsTest extends TestCase
         $this->artisan('mentions:sync', ['workspace' => $workspace, 'source' => 'paged'])->assertSuccessful();
         $this->artisan('reports:generate', ['workspace' => $workspace])->assertSuccessful();
 
-        Queue::assertPushed(SyncMentionsJob::class, static fn (SyncMentionsJob $job): bool => $job->connection === 'rabbitmq'
-            && $job->workspaceId === $workspace && $job->sourceKey === 'paged');
-        Queue::assertPushed(GenerateReportJob::class, static fn (GenerateReportJob $job): bool => $job->connection === 'rabbitmq'
-            && $job->workspaceId === $workspace);
+        Queue::assertNothingPushed();
+        $this->assertDatabaseHas('job_outbox', ['kind' => 'sync', 'workspace_id' => $workspace, 'source_key' => 'paged']);
+        $this->assertDatabaseHas('job_outbox', ['kind' => 'report', 'workspace_id' => $workspace]);
+        $this->artisan('jobs:publish-outbox', ['--once' => true])->assertSuccessful();
+        Queue::assertPushed(RunPlatformJob::class, 2);
+        Queue::assertPushedOn(JobOutbox::queue(), RunPlatformJob::class);
         Http::assertNothingSent();
         $this->assertDatabaseCount('mentions', 0);
         $this->assertDatabaseCount('report_snapshots', 1);

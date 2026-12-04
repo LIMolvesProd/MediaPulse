@@ -7,9 +7,9 @@ namespace App\Console\Commands;
 use App\Modules\Ingestion\Application\SyncMentionsJob;
 use App\Modules\Ingestion\Domain\MentionVersionConflict;
 use App\Modules\Ingestion\Infrastructure\SyncMentions;
+use App\Modules\Messaging\Application\JobOutbox;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -20,7 +20,7 @@ final class SyncMentionsCommand extends Command
 
     protected $description = 'Import mentions from a simulator source';
 
-    public function handle(SyncMentions $sync): int
+    public function handle(SyncMentions $sync, JobOutbox $outbox): int
     {
         $workspace = filter_var($this->argument('workspace'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $sourceKey = (string) $this->argument('source');
@@ -31,16 +31,15 @@ final class SyncMentionsCommand extends Command
             return self::FAILURE;
         }
 
-        $job = new SyncMentionsJob($workspace, $sourceKey);
         if (! $this->option('now')) {
-            Bus::dispatch($job);
+            $outbox->sync($workspace, $sourceKey);
             $this->info('Queued mention synchronization.');
 
             return self::SUCCESS;
         }
 
         try {
-            $count = $job->handle($sync);
+            $count = (new SyncMentionsJob($workspace, $sourceKey))->handle($sync);
         } catch (ConnectionException) {
             $this->error('Could not connect to the simulator.');
 
