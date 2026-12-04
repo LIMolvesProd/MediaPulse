@@ -15,6 +15,8 @@ import (
 var (
 	ErrNotConfigured = errors.New("purchase saga is not configured")
 	ErrStopped       = errors.New("purchase saga stopped")
+	ErrTemporary     = errors.New("temporary bank failure")
+	ErrPermanent     = errors.New("permanent bank failure")
 )
 
 type Runner struct {
@@ -82,7 +84,25 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 			case StatusDeclined:
 				return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
 			case StatusUnknown, StatusFailed:
-				// Retry with the same idempotency key.
+				if isBankStep(name) && step.ExternalRef != "" {
+					reconciled, pay, recErr := r.reconcileBankStep(ctx, payment, step)
+					_ = r.steps.Upsert(ctx, reconciled)
+					byName[name] = reconciled
+					payment = pay
+					if recErr != nil {
+						return payment, mapValues(byName), fmt.Errorf("%w: %s: %v", ErrStopped, name, recErr)
+					}
+					if reconciled.Status == StatusDeclined {
+						return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
+					}
+					if reconciled.Status == StatusSucceeded {
+						if name == StepAuthorize {
+							authorizeRef = reconciled.ExternalRef
+						}
+						continue
+					}
+				}
+				// Otherwise retry with the same idempotency key.
 			}
 		}
 
@@ -93,7 +113,10 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 
 		if runErr != nil || step.Status != StatusSucceeded {
 			if step.Status == StatusDeclined {
-				return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
+				return payment, mapValues(byName), fmt.Errorf("%w: %w: %s declined", ErrStopped, ErrPermanent, name)
+			}
+			if runErr != nil && IsTemporary(runErr) {
+				return payment, mapValues(byName), fmt.Errorf("%w: %s: %w", ErrStopped, name, runErr)
 			}
 			return payment, mapValues(byName), fmt.Errorf("%w: %s: %v", ErrStopped, name, runErr)
 		}
@@ -336,6 +359,72 @@ func (r *Runner) runRefund(ctx context.Context, payment domain.Payment, captureR
 	step.Status = StatusSucceeded
 	updated, err := r.payments.UpdateState(ctx, payment.ID, domain.StateRefunded, stepNamePtr(StepRefund))
 	return step, prefer(updated, payment), err
+}
+
+func (r *Runner) reconcileBankStep(ctx context.Context, payment domain.Payment, step Step) (Step, domain.Payment, error) {
+	opID, err := uuid.Parse(step.ExternalRef)
+	if err != nil {
+		return step, payment, fmt.Errorf("%w: invalid external ref", ErrPermanent)
+	}
+	op, err := r.bank.GetOperation(ctx, opID)
+	if err != nil {
+		if IsTemporary(err) {
+			step.Detail = err.Error()
+			return step, payment, fmt.Errorf("%w: %v", ErrTemporary, err)
+		}
+		step.Status = StatusFailed
+		step.Detail = err.Error()
+		return step, payment, fmt.Errorf("%w: %v", ErrPermanent, err)
+	}
+	step.ConfirmedAt = r.now()
+	switch op.Status {
+	case "succeeded":
+		step.Status = StatusSucceeded
+		step.Detail = "confirmed by bank status API"
+		switch step.Step {
+		case StepAuthorize:
+			updated, updErr := r.payments.UpdateState(ctx, payment.ID, domain.StateHeld, stepNamePtr(StepAuthorize))
+			return step, prefer(updated, payment), updErr
+		case StepCapture:
+			updated, updErr := r.payments.UpdateState(ctx, payment.ID, domain.StateCaptured, stepNamePtr(StepCapture))
+			return step, prefer(updated, payment), updErr
+		case StepVoid:
+			updated, updErr := r.payments.UpdateState(ctx, payment.ID, domain.StateVoided, stepNamePtr(StepVoid))
+			return step, prefer(updated, payment), updErr
+		case StepRefund:
+			updated, updErr := r.payments.UpdateState(ctx, payment.ID, domain.StateRefunded, stepNamePtr(StepRefund))
+			return step, prefer(updated, payment), updErr
+		default:
+			return step, payment, nil
+		}
+	case "declined":
+		step.Status = StatusDeclined
+		step.Detail = "declined by bank status API"
+		if step.Step == StepAuthorize {
+			updated, _ := r.payments.UpdateState(ctx, payment.ID, domain.StateDeclined, nil)
+			return step, prefer(updated, payment), fmt.Errorf("%w: authorize declined", ErrPermanent)
+		}
+		return step, payment, fmt.Errorf("%w: %s declined", ErrPermanent, step.Step)
+	default:
+		step.Detail = "bank status " + op.Status
+		return step, payment, fmt.Errorf("%w: unexpected bank status %s", ErrTemporary, op.Status)
+	}
+}
+
+func isBankStep(name StepName) bool {
+	switch name {
+	case StepAuthorize, StepCapture, StepVoid, StepRefund:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsTemporary(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, ErrTemporary) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 func isTerminal(state domain.State) bool {

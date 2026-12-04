@@ -44,3 +44,11 @@ func (a SagaClient) Refund(ctx context.Context, key string, captureOperationID u
 	}
 	return saga.BankOperation{OperationID: op.OperationID, Status: op.Status}, nil
 }
+
+func (a SagaClient) GetOperation(ctx context.Context, operationID uuid.UUID) (saga.BankOperation, error) {
+	op, err := a.Client.GetOperation(ctx, operationID)
+	if err != nil {
+		return saga.BankOperation{}, err
+	}
+	return saga.BankOperation{OperationID: op.OperationID, Status: op.Status, Type: op.Type}, nil
+}

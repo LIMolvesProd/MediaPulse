@@ -25,9 +25,10 @@ type Config struct {
 	BankSeedAccountID  string `env:"BANK_SEED_ACCOUNT_ID" envDefault:"acct-demo"`
 	BankSeedBalanceKop int64  `env:"BANK_SEED_BALANCE_KOPECKS" envDefault:"1000000"`
 
-	// Bank → Payments webhook (4.4). Both required to enable delivery/redelivery.
-	PaymentsBankWebhookURL string `env:"PAYMENTS_BANK_WEBHOOK_URL"`
-	BankWebhookSecret      string `env:"BANK_WEBHOOK_SECRET"`
+
+	PaymentsBankWebhookURL string        `env:"PAYMENTS_BANK_WEBHOOK_URL"`
+	BankWebhookSecret      string        `env:"BANK_WEBHOOK_SECRET"`
+	BankWebhookDelay       time.Duration `env:"BANK_WEBHOOK_DELAY" envDefault:"0s"`
 }
 
 func Load() (*Config, error) {

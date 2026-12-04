@@ -52,7 +52,18 @@ func NewWorker(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*W
 
 	paymentRepo := postgres.NewPaymentRepo(db.Pgx())
 	outboxRepo := postgres.NewOutboxRepo(db.Pgx())
-	bankClient := bank.SagaClient{Client: bank.NewClient(cfg.BankBaseURL, cfg.HTTPClientTimeout)}
+	timeout := cfg.BankTimeout
+	if timeout <= 0 {
+		timeout = cfg.HTTPClientTimeout
+	}
+	rawBank := bank.SagaClient{Client: bank.NewClient(cfg.BankBaseURL, timeout)}
+	bankClient := bank.NewResilientClient(rawBank, bank.ResilienceConfig{
+		Timeout:          timeout,
+		MaxConcurrent:    cfg.BankMaxConcurrent,
+		FailureThreshold: cfg.BankCBFailureThreshold,
+		SuccessThreshold: cfg.BankCBSuccessThreshold,
+		OpenTimeout:      cfg.BankCBOpenTimeout,
+	})
 	platformClient := platform.NewClient(cfg.PlatformBaseURL, cfg.PlatformPurchaseToken, cfg.HTTPClientTimeout)
 	runner := saga.NewRunner(paymentRepo, postgres.NewSagaRepo(db.Pgx()), bankClient, platformClient, logger)
 

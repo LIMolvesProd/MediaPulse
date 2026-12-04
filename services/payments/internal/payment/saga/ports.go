@@ -14,11 +14,13 @@ type BankClient interface {
 	Capture(ctx context.Context, key string, authorizeOperationID uuid.UUID) (BankOperation, error)
 	Void(ctx context.Context, key string, authorizeOperationID uuid.UUID) (BankOperation, error)
 	Refund(ctx context.Context, key string, captureOperationID uuid.UUID) (BankOperation, error)
+	GetOperation(ctx context.Context, operationID uuid.UUID) (BankOperation, error)
 }
 
 type BankOperation struct {
 	OperationID string
 	Status      string
+	Type        string
 }
 
 type PlatformClient interface {

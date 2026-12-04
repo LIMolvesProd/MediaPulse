@@ -78,6 +78,11 @@ func (h *Handlers) Authorize(w http.ResponseWriter, r *http.Request) {
 		writeBankErr(w, err)
 		return
 	}
+	if dropResponse(r) {
+		// Operation is committed; client sees a transport/business failure (4.7).
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusOK, op.ToDTO())
 }
 
@@ -102,6 +107,10 @@ func (h *Handlers) Capture(w http.ResponseWriter, r *http.Request) {
 	op, err := h.svc.Capture(r.Context(), key, CaptureRequest{AuthorizeOperationID: id})
 	if err != nil {
 		writeBankErr(w, err)
+		return
+	}
+	if dropResponse(r) {
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, op.ToDTO())
@@ -182,6 +191,11 @@ func idempotencyKey(r *http.Request) (string, bool) {
 		return "", false
 	}
 	return key, true
+}
+
+
+func dropResponse(r *http.Request) bool {
+	return r.Header.Get("X-Bank-Fault") == "drop_response"
 }
 
 func decodeJSON(r *http.Request, dest any) error {
