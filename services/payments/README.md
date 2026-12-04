@@ -41,6 +41,13 @@ Simulator шлёт webhook после authorize/capture/void/refund, если з
 `PAYMENTS_BANK_WEBHOOK_URL` и `BANK_WEBHOOK_SECRET`. Повторная доставка:
 `POST /bank/operations/{operation_id}/notify`.
 
+## Resilience (4.5–4.7)
+
+- Банк: `BANK_TIMEOUT`, semaphore `BANK_MAX_CONCURRENT`, circuit breaker (`BANK_CB_*`).
+- Сверка unknown-шагов с `ExternalRef` через `GET /bank/operations/{id}` до повторной команды.
+- Временный сбой (`ErrTemporary`) → retry/backoff; окончательный decline → стоп/компенсация.
+- Simulator: `X-Bank-Fault: drop_response` (операция записана, ответ «потерян»), `BANK_WEBHOOK_DELAY` для задержанных webhook.
+
 ## Worker (Outbox → Kafka, Saga recovery)
 
 `cmd/worker` публикует `payment.state_changed` из Outbox и продолжает незавершённые Saga с backoff / компенсациями (`void` / `cancel` / `refund`). Несколько воркеров безопасны за счёт `FOR UPDATE SKIP LOCKED`.

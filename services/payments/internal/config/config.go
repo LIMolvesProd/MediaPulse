@@ -32,6 +32,13 @@ type Config struct {
 	HTTPClientTimeout     time.Duration `env:"HTTP_CLIENT_TIMEOUT" envDefault:"5s"`
 	BankWebhookSecret     string        `env:"BANK_WEBHOOK_SECRET"`
 
+	
+	BankTimeout              time.Duration `env:"BANK_TIMEOUT" envDefault:"3s"`
+	BankMaxConcurrent        int64         `env:"BANK_MAX_CONCURRENT" envDefault:"8" validate:"min=1"`
+	BankCBFailureThreshold   int           `env:"BANK_CB_FAILURE_THRESHOLD" envDefault:"5" validate:"min=1"`
+	BankCBSuccessThreshold   int           `env:"BANK_CB_SUCCESS_THRESHOLD" envDefault:"2" validate:"min=1"`
+	BankCBOpenTimeout        time.Duration `env:"BANK_CB_OPEN_TIMEOUT" envDefault:"30s"`
+
 	// Worker / outbox / saga recovery (4.2–4.3).
 	WorkerID                 string        `env:"WORKER_ID"`
 	KafkaBrokers             []string      `env:"KAFKA_BROKERS" envSeparator:","`

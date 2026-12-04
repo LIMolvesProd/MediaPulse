@@ -84,6 +84,11 @@ services:
       PLATFORM_PURCHASE_TOKEN: ""
       HTTP_CLIENT_TIMEOUT: 5s
       BANK_WEBHOOK_SECRET: dev-bank-webhook-secret
+      BANK_TIMEOUT: 3s
+      BANK_MAX_CONCURRENT: "8"
+      BANK_CB_FAILURE_THRESHOLD: "5"
+      BANK_CB_SUCCESS_THRESHOLD: "2"
+      BANK_CB_OPEN_TIMEOUT: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -126,6 +131,11 @@ services:
       SAGA_RECOVERY_POLL_INTERVAL: 2s
       SAGA_MAX_ATTEMPTS: "5"
       SAGA_RETRY_BASE_DELAY: 2s
+      BANK_TIMEOUT: 3s
+      BANK_MAX_CONCURRENT: "8"
+      BANK_CB_FAILURE_THRESHOLD: "5"
+      BANK_CB_SUCCESS_THRESHOLD: "2"
+      BANK_CB_OPEN_TIMEOUT: 30s
     depends_on:
       postgres:
         condition: service_healthy

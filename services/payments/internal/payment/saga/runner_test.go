@@ -16,6 +16,7 @@ type fakeBank struct {
 	capture   StatusFn
 	void      StatusFn
 	refund    StatusFn
+	getOp     func(id uuid.UUID) (BankOperation, error)
 }
 
 type StatusFn func(key string) (BankOperation, error)
@@ -37,6 +38,12 @@ func (f *fakeBank) Refund(_ context.Context, key string, _ uuid.UUID) (BankOpera
 		return BankOperation{}, errors.New("refund not configured")
 	}
 	return f.refund(key)
+}
+func (f *fakeBank) GetOperation(_ context.Context, id uuid.UUID) (BankOperation, error) {
+	if f.getOp == nil {
+		return BankOperation{}, errors.New("get operation not configured")
+	}
+	return f.getOp(id)
 }
 
 type fakePlatform struct {

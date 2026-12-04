@@ -17,17 +17,23 @@ import (
 type Notifier struct {
 	url        string
 	secret     string
+	delay      time.Duration
 	httpClient *http.Client
 	log        *slog.Logger
 }
 
 func NewNotifier(url, secret string, log *slog.Logger) *Notifier {
+	return NewNotifierWithDelay(url, secret, 0, log)
+}
+
+func NewNotifierWithDelay(url, secret string, delay time.Duration, log *slog.Logger) *Notifier {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Notifier{
 		url:    url,
 		secret: secret,
+		delay:  delay,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
@@ -42,6 +48,15 @@ func (n *Notifier) Enabled() bool {
 func (n *Notifier) Notify(ctx context.Context, op Operation) error {
 	if !n.Enabled() {
 		return fmt.Errorf("bank webhook notifier is not configured")
+	}
+	if n.delay > 0 {
+		timer := time.NewTimer(n.delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 	payload, err := buildWebhookPayload(op)
 	if err != nil {
@@ -77,7 +92,8 @@ func (n *Notifier) NotifyAsync(op Operation) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		timeout := 5*time.Second + n.delay
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		if err := n.Notify(ctx, op); err != nil {
 			n.log.Warn("bank webhook delivery failed", "operation_id", op.OperationID, "error", err)
