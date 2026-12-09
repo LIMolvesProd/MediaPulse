@@ -1,0 +1,42 @@
+services:
+  postgres:
+    ports: !reset []
+    volumes:
+      - payments-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "payments", "-d", "payments"]
+  simulator-db:
+    ports: !reset []
+    volumes:
+      - simulator-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "simulator", "-d", "simulator"]
+  redis:
+    ports: !reset []
+    volumes:
+      - payments-redis:/data
+  kafka:
+    ports: !reset []
+    environment:
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m -XX:ActiveProcessorCount=2"
+    volumes:
+      - payments-kafka:/var/lib/kafka/data
+  api:
+    ports: !reset []
+    environment:
+      PLATFORM_BASE_URL: http://platform
+      PLATFORM_PURCHASE_TOKEN: "${PLATFORM_PURCHASE_TOKEN:?Set PLATFORM_PURCHASE_TOKEN for local checkout}"
+  worker:
+    environment:
+      PLATFORM_BASE_URL: http://platform
+      PLATFORM_PURCHASE_TOKEN: "${PLATFORM_PURCHASE_TOKEN:?Set PLATFORM_PURCHASE_TOKEN for local checkout}"
+  simulator:
+    ports: !reset []
+
+volumes:
+  payments-db:
+  simulator-db:
+  payments-redis:
+  payments-kafka:

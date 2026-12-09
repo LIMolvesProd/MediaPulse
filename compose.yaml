@@ -1,0 +1,136 @@
+x-platform: &platform
+  image: mediapulse-platform:prod
+  build:
+    context: ./services/platform
+    target: prod
+  environment:
+    APP_KEY: "${PLATFORM_APP_KEY:?Set PLATFORM_APP_KEY}"
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_URL: "${PLATFORM_PROD_URL:-${PLATFORM_APP_URL:-http://localhost:8080}}"
+    SESSION_SECURE_COOKIE: "true"
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: pgsql
+    DB_HOST: platform-db
+    DB_DATABASE: platform
+    DB_USERNAME: platform
+    DB_PASSWORD: "${PLATFORM_DB_PASSWORD:?Set PLATFORM_DB_PASSWORD}"
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_USER: platform
+    RABBITMQ_PASSWORD: "${PLATFORM_RABBITMQ_PASSWORD:?Set PLATFORM_RABBITMQ_PASSWORD}"
+    ELASTICSEARCH_URL: http://elasticsearch:9200
+    PAYMENTS_BASE_URL: "${PAYMENTS_BASE_URL:-}"
+    PLATFORM_PURCHASE_TOKEN: "${PLATFORM_PURCHASE_TOKEN:-}"
+    KAFKA_BROKERS: "${KAFKA_BROKERS:-}"
+    SOURCE_SIMULATOR_URL: "${SOURCE_SIMULATOR_URL:-}"
+  networks: [default, search]
+
+services:
+  platform-db:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: "${PLATFORM_DB_PASSWORD:?Set PLATFORM_DB_PASSWORD}"
+    volumes:
+      - platform-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "platform", "-d", "platform"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: platform
+      RABBITMQ_DEFAULT_PASS: "${PLATFORM_RABBITMQ_PASSWORD:?Set PLATFORM_RABBITMQ_PASSWORD}"
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'true </dev/tcp/127.0.0.1/5672'"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    networks: [search]
+    volumes:
+      - elasticsearch:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9200"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+      start_period: 45s
+
+  platform-migrate:
+    <<: *platform
+    user: www-data
+    command: ["php", "artisan", "migrate", "--force"]
+    depends_on:
+      platform-db:
+        condition: service_healthy
+
+  platform:
+    <<: *platform
+    ports:
+      - "127.0.0.1:${PLATFORM_HTTP_PORT:-8080}:80"
+    volumes:
+      - reports:/var/www/html/storage/app/private/reports:ro
+    depends_on:
+      platform-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/up') === false ? 1 : 0);"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  platform-worker:
+    <<: *platform
+    user: www-data
+    command: ["php", "artisan", "queue:work", "rabbitmq", "--queue=platform.reliable,platform", "--sleep=1", "--tries=3", "--timeout=120"]
+    stop_signal: SIGTERM
+    stop_grace_period: 130s
+    volumes:
+      - reports:/var/www/html/storage/app/private/reports
+    depends_on: &worker-dependencies
+      platform-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  platform-outbox:
+    <<: *platform
+    user: www-data
+    command: ["php", "artisan", "jobs:publish-outbox"]
+    stop_signal: SIGTERM
+    depends_on: *worker-dependencies
+
+  platform-payment-inbox:
+    <<: *platform
+    user: www-data
+    profiles: [payments]
+    command: ["php", "artisan", "payments:consume-events"]
+    stop_signal: SIGTERM
+    depends_on:
+      platform-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  platform-db:
+  rabbitmq:
+  elasticsearch:
+  reports:
+
+networks:
+  search:
+    internal: true

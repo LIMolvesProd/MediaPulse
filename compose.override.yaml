@@ -1,0 +1,58 @@
+name: mediapulse-dev
+
+include:
+  - path:
+      - ./services/payments/docker-compose.yml
+      - ./services/platform/docker-compose.payments-local.yml
+
+x-platform-dev: &platform-dev
+  image: mediapulse-platform:dev
+  build:
+    target: dev
+  # Mount source directories without shadowing the image's vendor or loading the host .env.
+  volumes:
+    - ./services/platform/app:/var/www/html/app:ro
+    - ./services/platform/config:/var/www/html/config:ro
+    - ./services/platform/database:/var/www/html/database:ro
+    - ./services/platform/public:/var/www/html/public:ro
+    - ./services/platform/resources:/var/www/html/resources:ro
+    - ./services/platform/routes:/var/www/html/routes:ro
+    - ./services/platform/tests:/var/www/html/tests:ro
+  environment:
+    APP_ENV: local
+    APP_DEBUG: "true"
+    SESSION_SECURE_COOKIE: "false"
+    PAYMENTS_BASE_URL: http://api:8080
+    KAFKA_BROKERS: kafka:29092
+    SOURCE_SIMULATOR_URL: http://simulator:8090
+
+services:
+  kafka-init:
+    image: apache/kafka:3.9.0
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:29092", "--create", "--if-not-exists", "--topic", "payments.payment-state-changed", "--partitions", "1", "--replication-factor", "1"]
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx128m -XX:ActiveProcessorCount=1"
+    depends_on:
+      kafka:
+        condition: service_healthy
+  elasticsearch:
+    environment:
+      ES_JAVA_OPTS: "-Xms256m -Xmx256m -XX:ActiveProcessorCount=2"
+  platform:
+    <<: *platform-dev
+  platform-migrate:
+    <<: *platform-dev
+  platform-worker:
+    <<: *platform-dev
+    restart: on-failure
+  platform-outbox:
+    <<: *platform-dev
+    restart: on-failure
+  platform-payment-inbox:
+    <<: *platform-dev
+    profiles: !reset []
+    restart: on-failure
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
