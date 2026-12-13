@@ -44,7 +44,7 @@ final class JobOutboxTest extends TestCase
         $broker = Mockery::mock(QueueContract::class);
         Queue::shouldReceive('connection')->once()->with('rabbitmq')->andReturn($broker);
         $error = new RuntimeException('No broker confirmation.');
-        $broker->shouldReceive('pushOn')->once()->with(JobOutbox::queue(), Mockery::type(RunPlatformJob::class))->andThrow($error);
+        $broker->shouldReceive('pushOn')->once()->with('platform.heavy', Mockery::type(RunPlatformJob::class))->andThrow($error);
 
         try {
             $outbox->publishNext();

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Application;
 
 use App\Modules\Reporting\Domain\ReportStatus;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Queue\Queueable;
@@ -34,8 +36,13 @@ final class GenerateReportJob implements ShouldQueue
             return;
         }
 
-        $previous = $report->value('summary');
-        $summary = $previous === null ? $this->summarize() : json_decode((string) $previous, true, flags: JSON_THROW_ON_ERROR);
+        $snapshot = $report->first(['summary', 'report_day', 'report_end_day']);
+        if ($snapshot === null) {
+            return;
+        }
+        $summary = $snapshot->summary === null
+            ? $this->summarize($snapshot->report_day, $snapshot->report_end_day)
+            : json_decode((string) $snapshot->summary, true, flags: JSON_THROW_ON_ERROR);
         $key = Str::uuid()->toString();
 
         try {
@@ -74,11 +81,19 @@ final class GenerateReportJob implements ShouldQueue
     }
 
     /** @return array{total_mentions: int, by_source: array<string, int>} */
-    private function summarize(): array
+    private function summarize(?string $firstDay, ?string $lastDay): array
     {
-        $counts = DB::table('mentions')
-            ->where('workspace_id', $this->workspaceId)
-            ->selectRaw('source_key, count(*) as total')
+        $query = DB::table('mentions')->where('workspace_id', $this->workspaceId);
+        if ($firstDay !== null) {
+            $utc = new DateTimeZone('UTC');
+            $start = new DateTimeImmutable($firstDay, $utc);
+            $end = (new DateTimeImmutable($lastDay ?? $firstDay, $utc))->modify('+1 day');
+            $format = DB::connection()->getDriverName() === 'pgsql' ? 'Y-m-d H:i:sP' : 'Y-m-d H:i:s';
+            $query->where('published_at', '>=', $start->format($format))
+                ->where('published_at', '<', $end->format($format));
+        }
+
+        $counts = $query->selectRaw('source_key, count(*) as total')
             ->groupBy('source_key')
             ->orderBy('source_key')
             ->pluck('total', 'source_key')

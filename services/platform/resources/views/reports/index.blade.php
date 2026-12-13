@@ -17,10 +17,32 @@
         @error('report')
             <p role="alert">{{ $message }}</p>
         @enderror
+        @error('period')
+            <p role="alert">Выбери период отчёта.</p>
+        @enderror
 
         <form method="post" action="{{ route('workspaces.reports.store', $workspace) }}">
             @csrf
-            <button type="submit">Создать отчёт</button>
+            <button type="submit" name="period" value="daily">Создать отчёт за сегодня (UTC)</button>
+            <button type="submit" name="period" value="all">Создать отчёт за весь период</button>
+        </form>
+
+        <form method="post" action="{{ route('workspaces.reports.store', $workspace) }}">
+            @csrf
+            <fieldset>
+                <legend>Отчёт за выбранный период (UTC)</legend>
+                <label for="report-from">С</label>
+                <input type="date" id="report-from" name="from" value="{{ old('from') }}" required>
+                @error('from')
+                    <p role="alert">{{ $message }}</p>
+                @enderror
+                <label for="report-to">По</label>
+                <input type="date" id="report-to" name="to" value="{{ old('to') }}" required>
+                @error('to')
+                    <p role="alert">{{ $message }}</p>
+                @enderror
+                <button type="submit" name="period" value="range">Создать отчёт за выбранный период</button>
+            </fieldset>
         </form>
 
         @if ($reports->isEmpty())
@@ -28,12 +50,21 @@
         @else
             <table>
                 <thead>
-                    <tr><th scope="col">Создан</th><th scope="col">Статус</th><th scope="col">Скачать</th></tr>
+                    <tr><th scope="col">Создан</th><th scope="col">Период</th><th scope="col">Статус</th><th scope="col">Скачать</th></tr>
                 </thead>
                 <tbody>
                     @foreach ($reports as $report)
                         <tr>
                             <td>{{ $report->created_at }}</td>
+                            <td>
+                                @if ($report->report_day === null)
+                                    Весь период
+                                @elseif ($report->report_end_day === null || $report->report_end_day === $report->report_day)
+                                    {{ $report->report_day }} (UTC)
+                                @else
+                                    {{ $report->report_day }} — {{ $report->report_end_day }} (UTC)
+                                @endif
+                            </td>
                             <td>{{ match ($report->status) {
                                 'queued' => 'В очереди',
                                 'running' => 'В работе',

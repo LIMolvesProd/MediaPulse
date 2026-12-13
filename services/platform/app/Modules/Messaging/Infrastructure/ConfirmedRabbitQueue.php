@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Messaging\Infrastructure;
 
-use App\Modules\Messaging\Application\JobOutbox;
+use App\Modules\Messaging\Application\PlatformJobQueues;
 use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Exchange\AMQPExchangeType;
 use RuntimeException;
@@ -12,6 +12,11 @@ use VladimirYuldashev\LaravelQueueRabbitMQ\Queue\RabbitMQQueue;
 
 final class ConfirmedRabbitQueue extends RabbitMQQueue
 {
+    public function preparePlatformQueue(string $name): void
+    {
+        $this->declareDestination($name);
+    }
+
     protected function createChannel(): AMQPChannel
     {
         $channel = parent::createChannel();
@@ -22,7 +27,7 @@ final class ConfirmedRabbitQueue extends RabbitMQQueue
 
     protected function declareDestination(string $destination, ?string $exchange = null, string $exchangeType = AMQPExchangeType::DIRECT): void
     {
-        if ($destination === JobOutbox::queue()) {
+        if (in_array($destination, PlatformJobQueues::reliable(), true)) {
             $deadLetter = $destination.'.failed';
             $this->declareQueue($deadLetter);
             if (! $this->isQueueExists($destination)) {
@@ -42,7 +47,7 @@ final class ConfirmedRabbitQueue extends RabbitMQQueue
     protected function getDelayQueueArguments(string $destination, int $ttl): array
     {
         $arguments = parent::getDelayQueueArguments($destination, $ttl);
-        if ($destination === JobOutbox::queue()) {
+        if (in_array($destination, PlatformJobQueues::reliable(), true)) {
             unset($arguments['x-expires']);
             $arguments += $this->reliableDeadLetterArguments();
         }

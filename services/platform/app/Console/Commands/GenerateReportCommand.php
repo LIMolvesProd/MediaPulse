@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Modules\Reporting\Application\RequestReport;
+use App\Modules\Reporting\Domain\ReportPeriod;
 use App\Modules\Reporting\Domain\ReportQuotaExhausted;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class GenerateReportCommand extends Command
 {
-    protected $signature = 'reports:generate {workspace : Workspace ID}';
+    protected $signature = 'reports:generate
+        {workspace : Workspace ID}
+        {--period=all : all, daily (current UTC day), or range}
+        {--from= : First day for range, YYYY-MM-DD}
+        {--to= : Last day for range, YYYY-MM-DD}';
 
     protected $description = 'Queue a summary of the workspace mentions';
 
@@ -25,9 +31,16 @@ final class GenerateReportCommand extends Command
             return self::FAILURE;
         }
 
+        $period = ReportPeriod::tryFrom($this->option('period'));
+        if ($period === null) {
+            $this->error('Choose the all, daily or range report period.');
+
+            return self::FAILURE;
+        }
+
         try {
-            $reportId = $reports->run($workspace);
-        } catch (ReportQuotaExhausted $error) {
+            $reportId = $reports->run($workspace, $period, $this->option('from'), $this->option('to'));
+        } catch (ReportQuotaExhausted|ValidationException $error) {
             $this->error($error->getMessage());
 
             return self::FAILURE;

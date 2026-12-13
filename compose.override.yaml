@@ -24,6 +24,10 @@ x-platform-dev: &platform-dev
     KAFKA_BROKERS: kafka:29092
     SOURCE_SIMULATOR_URL: http://simulator:8090
 
+x-platform-dev-worker: &platform-dev-worker
+  <<: *platform-dev
+  restart: on-failure
+
 services:
   postgres:
     ports: !reset []
@@ -76,11 +80,13 @@ services:
   platform-migrate:
     <<: *platform-dev
   platform-worker:
-    <<: *platform-dev
-    restart: on-failure
+    <<: *platform-dev-worker
+  platform-worker-light:
+    <<: *platform-dev-worker
+  platform-worker-heavy:
+    <<: *platform-dev-worker
   platform-outbox:
-    <<: *platform-dev
-    restart: on-failure
+    <<: *platform-dev-worker
   platform-payment-inbox:
     <<: *platform-dev
     profiles: !reset []
