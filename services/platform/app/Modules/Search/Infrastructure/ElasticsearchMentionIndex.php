@@ -11,11 +11,13 @@ use RuntimeException;
 
 final class ElasticsearchMentionIndex
 {
-    private const ALIAS = 'platform-mentions';
+    private const READ_ALIAS = 'platform-mentions';
+
+    private const WRITE_ALIAS = 'platform-mentions-write';
 
     public function create(): string
     {
-        $index = self::ALIAS.'-'.Str::uuid()->toString();
+        $index = self::READ_ALIAS.'-'.Str::uuid()->toString();
         $this->client()->put($index, [
             'settings' => ['number_of_shards' => 1, 'number_of_replicas' => 0],
             'mappings' => [
@@ -51,10 +53,19 @@ final class ElasticsearchMentionIndex
         }
     }
 
-    /** @return list<string> */
-    public function activeIndices(): array
+    /** @return array<string, list<string>> */
+    public function activeAliases(): array
     {
-        $response = $this->client()->get('_alias/'.self::ALIAS);
+        return [
+            self::READ_ALIAS => $this->indicesForAlias(self::READ_ALIAS),
+            self::WRITE_ALIAS => $this->indicesForAlias(self::WRITE_ALIAS),
+        ];
+    }
+
+    /** @return list<string> */
+    private function indicesForAlias(string $alias): array
+    {
+        $response = $this->client()->get('_alias/'.$alias);
         if ($response->notFound()) {
             return [];
         }
@@ -67,26 +78,29 @@ final class ElasticsearchMentionIndex
         return array_keys($indices);
     }
 
-    /** @param list<string> $oldIndices */
-    public function publish(string $index, array $oldIndices): void
+    /** @param array<string, list<string>> $oldAliases */
+    public function publish(string $index, array $oldAliases): void
     {
         $this->client()->send('POST', "{$index}/_refresh")->throw();
 
-        $actions = array_map(
-            static fn (string $old): array => ['remove' => ['index' => $old, 'alias' => self::ALIAS, 'must_exist' => true]],
-            $oldIndices,
-        );
-        $actions[] = ['add' => ['index' => $index, 'alias' => self::ALIAS, 'is_write_index' => true]];
+        $actions = [];
+        foreach ($oldAliases as $alias => $indices) {
+            foreach ($indices as $old) {
+                $actions[] = ['remove' => ['index' => $old, 'alias' => $alias, 'must_exist' => true]];
+            }
+        }
+        $actions[] = ['add' => ['index' => $index, 'alias' => self::READ_ALIAS, 'is_write_index' => false]];
+        $actions[] = ['add' => ['index' => $index, 'alias' => self::WRITE_ALIAS, 'is_write_index' => true]];
 
         $response = $this->client()->post('_aliases', ['actions' => $actions])->throw();
         if ($response->json('acknowledged') !== true || $response->json('errors') === true) {
-            throw new RuntimeException('Elasticsearch did not confirm the search alias change.');
+            throw new RuntimeException('Elasticsearch did not confirm the mention alias change.');
         }
     }
 
     public function delete(string $index): void
     {
-        if (! str_starts_with($index, self::ALIAS.'-')) {
+        if (! str_starts_with($index, self::READ_ALIAS.'-')) {
             return;
         }
 
@@ -102,7 +116,7 @@ final class ElasticsearchMentionIndex
      */
     public function search(array $query): array
     {
-        $hits = $this->client()->post(self::ALIAS.'/_search', $query)->throw()->json('hits.hits');
+        $hits = $this->client()->post(self::READ_ALIAS.'/_search', $query)->throw()->json('hits.hits');
         if (! is_array($hits)) {
             throw new RuntimeException('Elasticsearch returned an invalid search response.');
         }

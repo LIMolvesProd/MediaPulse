@@ -14,7 +14,7 @@ final class RebuildMentionIndexTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_reindex_builds_documents_and_switches_the_alias_after_bulk_succeeds(): void
+    public function test_reindex_builds_documents_and_upgrades_the_legacy_alias_after_bulk_succeeds(): void
     {
         $workspace = $this->seedMention();
         $mentionId = (int) DB::table('mentions')->where('workspace_id', $workspace)->value('id');
@@ -34,6 +34,9 @@ final class RebuildMentionIndexTest extends TestCase
             }
             if (str_ends_with($request->url(), '/_alias/platform-mentions')) {
                 return Http::response(['platform-mentions-old' => ['aliases' => ['platform-mentions' => []]]]);
+            }
+            if (str_ends_with($request->url(), '/_alias/platform-mentions-write')) {
+                return Http::response([], 404);
             }
 
             return Http::response(['acknowledged' => true]);
@@ -55,13 +58,77 @@ final class RebuildMentionIndexTest extends TestCase
         ], json_decode($document, true, flags: JSON_THROW_ON_ERROR));
 
         $requests = Http::recorded()->map(static fn (array $pair): Request => $pair[0])->all();
-        self::assertStringEndsWith('/_bulk', $requests[1]->url());
-        self::assertStringEndsWith('/_refresh', $requests[3]->url());
-        self::assertSame('', $requests[3]->body());
-        self::assertStringEndsWith('/_aliases', $requests[4]->url());
-        self::assertSame('platform-mentions-old', $requests[4]->data()['actions'][0]['remove']['index']);
-        self::assertSame('platform-mentions', $requests[4]->data()['actions'][1]['add']['alias']);
-        self::assertSame('DELETE', $requests[5]->method());
+        $stagingIndex = basename($requests[0]->url());
+        self::assertStringEndsWith("/{$stagingIndex}/_bulk", $requests[1]->url());
+        self::assertStringEndsWith('/_refresh', $requests[4]->url());
+        self::assertSame('', $requests[4]->body());
+        self::assertStringEndsWith('/_aliases', $requests[5]->url());
+        self::assertSame([
+            ['remove' => ['index' => 'platform-mentions-old', 'alias' => 'platform-mentions', 'must_exist' => true]],
+            ['add' => ['index' => $stagingIndex, 'alias' => 'platform-mentions', 'is_write_index' => false]],
+            ['add' => ['index' => $stagingIndex, 'alias' => 'platform-mentions-write', 'is_write_index' => true]],
+        ], $requests[5]->data()['actions']);
+        self::assertSame('DELETE', $requests[6]->method());
+        self::assertStringEndsWith('/platform-mentions-old', $requests[6]->url());
+    }
+
+    public function test_reindex_switches_both_existing_aliases_and_deletes_the_old_index_once(): void
+    {
+        $this->seedMention();
+        Http::fake([
+            '*/_alias/platform-mentions' => Http::response(['platform-mentions-old' => []]),
+            '*/_alias/platform-mentions-write' => Http::response(['platform-mentions-old' => []]),
+            '*/_bulk' => Http::response(['errors' => false]),
+            '*' => Http::response(['acknowledged' => true]),
+        ]);
+
+        $this->artisan('mentions:reindex')->assertSuccessful();
+
+        $switches = Http::recorded(static fn (Request $request): bool => str_ends_with($request->url(), '/_aliases'));
+        self::assertCount(1, $switches);
+        $actions = $switches->first()[0]->data()['actions'];
+        self::assertSame(
+            ['platform-mentions', 'platform-mentions-write'],
+            array_column(array_column($actions, 'remove'), 'alias'),
+        );
+        self::assertSame($actions[2]['add']['index'], $actions[3]['add']['index']);
+        self::assertCount(1, Http::recorded(static fn (Request $request): bool => $request->method() === 'DELETE'));
+    }
+
+    public function test_reindex_publishes_both_aliases_on_a_fresh_cluster(): void
+    {
+        Http::fake([
+            '*/_alias/*' => Http::response([], 404),
+            '*' => Http::response(['acknowledged' => true]),
+        ]);
+
+        $this->artisan('mentions:reindex')->assertSuccessful();
+
+        Http::assertSent(static function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/_aliases')) {
+                return false;
+            }
+
+            $actions = $request->data()['actions'];
+
+            return count($actions) === 2
+                && array_column(array_column($actions, 'add'), 'alias') === ['platform-mentions', 'platform-mentions-write'];
+        });
+        Http::assertNotSent(static fn (Request $request): bool => $request->method() === 'DELETE');
+    }
+
+    public function test_reindex_does_not_delete_any_index_if_alias_publication_is_unconfirmed(): void
+    {
+        Http::fake([
+            '*/_alias/platform-mentions' => Http::response(['platform-mentions-old' => []]),
+            '*/_alias/platform-mentions-write' => Http::response(['platform-mentions-old' => []]),
+            '*/_aliases' => Http::response(['acknowledged' => false]),
+            '*' => Http::response(['acknowledged' => true]),
+        ]);
+
+        $this->artisan('mentions:reindex')->assertFailed();
+
+        Http::assertNotSent(static fn (Request $request): bool => $request->method() === 'DELETE');
     }
 
     public function test_bulk_item_errors_keep_the_active_alias_unchanged(): void
