@@ -2,6 +2,7 @@ package saga
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -9,12 +10,16 @@ import (
 	"mediapulse/services/payments/internal/payment/domain"
 )
 
+// ErrBankOperationNotFound is returned by status lookup when the bank has no such operation.
+var ErrBankOperationNotFound = errors.New("bank operation is not recorded")
+
 type BankClient interface {
 	Authorize(ctx context.Context, key, accountID string, amountKopecks int64, currency string) (BankOperation, error)
 	Capture(ctx context.Context, key string, authorizeOperationID uuid.UUID) (BankOperation, error)
 	Void(ctx context.Context, key string, authorizeOperationID uuid.UUID) (BankOperation, error)
 	Refund(ctx context.Context, key string, captureOperationID uuid.UUID) (BankOperation, error)
 	GetOperation(ctx context.Context, operationID uuid.UUID) (BankOperation, error)
+	FindByIdempotencyKey(ctx context.Context, key string) (BankOperation, error)
 }
 
 type BankOperation struct {

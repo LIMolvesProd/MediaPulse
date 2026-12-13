@@ -128,6 +128,38 @@ func TestVoidReleasesHold(t *testing.T) {
 	}
 }
 
+func TestRefundReplayDoesNotReturnMoneyTwice(t *testing.T) {
+	ctx := context.Background()
+	svc := NewService(NewMemoryStore())
+	_ = svc.EnsureSeedAccount(ctx, "acct-demo", 100_000)
+	auth, err := svc.Authorize(ctx, "a", AuthorizeRequest{
+		AccountID: "acct-demo", AmountKopecks: 10_000, Currency: CurrencyRUB,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture, err := svc.Capture(ctx, "c", CaptureRequest{AuthorizeOperationID: auth.OperationID})
+	if err != nil || capture.Status != StatusSucceeded {
+		t.Fatalf("capture=%+v err=%v", capture, err)
+	}
+	first, err := svc.Refund(ctx, "r", RefundRequest{CaptureOperationID: capture.OperationID})
+	if err != nil || first.Status != StatusSucceeded {
+		t.Fatalf("refund=%+v err=%v", first, err)
+	}
+	second, err := svc.Refund(ctx, "r", RefundRequest{CaptureOperationID: capture.OperationID})
+	if err != nil || second.OperationID != first.OperationID {
+		t.Fatalf("replay=%+v err=%v", second, err)
+	}
+	other, err := svc.Refund(ctx, "r-again", RefundRequest{CaptureOperationID: capture.OperationID})
+	if err != nil || other.Status != StatusDeclined {
+		t.Fatalf("second refund=%+v err=%v", other, err)
+	}
+	acc, _ := svc.GetAccount(ctx, "acct-demo")
+	if acc.AvailableKopecks != 100_000 {
+		t.Fatalf("available=%d", acc.AvailableKopecks)
+	}
+}
+
 func TestDoubleCaptureDeclined(t *testing.T) {
 	ctx := context.Background()
 	svc := NewService(NewMemoryStore())

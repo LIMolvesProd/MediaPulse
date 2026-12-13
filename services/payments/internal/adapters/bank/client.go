@@ -4,13 +4,31 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// ErrNotFound is a status-API miss. It is not a transport failure.
+var ErrNotFound = errors.New("bank operation not found")
+
+// StatusError is a definitive non-2xx answer from the bank. It lets callers
+// separate an unavailable bank (5xx/408/429) from a rejected request (4xx).
+type StatusError struct {
+	Operation string
+	Status    int
+	Code      string
+	Message   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("bank %s: status=%d code=%s message=%s", e.Operation, e.Status, e.Code, e.Message)
+}
 
 type Client struct {
 	baseURL    string
@@ -42,9 +60,9 @@ type apiError struct {
 
 func (c *Client) Authorize(ctx context.Context, key, accountID string, amountKopecks int64, currency string) (Operation, error) {
 	body := map[string]any{
-		"account_id":      accountID,
-		"amount_kopecks":  amountKopecks,
-		"currency":        currency,
+		"account_id":     accountID,
+		"amount_kopecks": amountKopecks,
+		"currency":       currency,
 	}
 	return c.postOperation(ctx, "/bank/authorize", key, body)
 }
@@ -81,10 +99,43 @@ func (c *Client) GetOperation(ctx context.Context, operationID uuid.UUID) (Opera
 	}
 	defer func() { _ = res.Body.Close() }()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusNotFound {
+		return Operation{}, ErrNotFound
+	}
 	if res.StatusCode != http.StatusOK {
 		var apiErr apiError
 		_ = json.Unmarshal(payload, &apiErr)
-		return Operation{}, fmt.Errorf("bank get operation: status=%d code=%s message=%s", res.StatusCode, apiErr.Code, apiErr.Message)
+		return Operation{}, &StatusError{Operation: "get operation", Status: res.StatusCode, Code: apiErr.Code, Message: apiErr.Message}
+	}
+	var op Operation
+	if err := json.Unmarshal(payload, &op); err != nil {
+		return Operation{}, fmt.Errorf("bank decode: %w", err)
+	}
+	if op.OperationID == "" || op.Status == "" {
+		return Operation{}, fmt.Errorf("bank response missing fields")
+	}
+	return op, nil
+}
+
+func (c *Client) FindByIdempotencyKey(ctx context.Context, key string) (Operation, error) {
+	endpoint := c.baseURL + "/bank/operations?idempotency_key=" + url.QueryEscape(key)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return Operation{}, err
+	}
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return Operation{}, fmt.Errorf("bank request: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	payload, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusNotFound {
+		return Operation{}, ErrNotFound
+	}
+	if res.StatusCode != http.StatusOK {
+		var apiErr apiError
+		_ = json.Unmarshal(payload, &apiErr)
+		return Operation{}, &StatusError{Operation: "find operation", Status: res.StatusCode, Code: apiErr.Code, Message: apiErr.Message}
 	}
 	var op Operation
 	if err := json.Unmarshal(payload, &op); err != nil {
@@ -118,7 +169,7 @@ func (c *Client) postOperation(ctx context.Context, path, key string, body any) 
 	if res.StatusCode != http.StatusOK {
 		var apiErr apiError
 		_ = json.Unmarshal(payload, &apiErr)
-		return Operation{}, fmt.Errorf("bank %s: status=%d code=%s message=%s", path, res.StatusCode, apiErr.Code, apiErr.Message)
+		return Operation{}, &StatusError{Operation: path, Status: res.StatusCode, Code: apiErr.Code, Message: apiErr.Message}
 	}
 
 	var op Operation

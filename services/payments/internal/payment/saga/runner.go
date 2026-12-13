@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"mediapulse/services/payments/internal/payment/domain"
+	"mediapulse/services/payments/internal/reconciliation"
 )
 
 var (
@@ -84,25 +85,27 @@ func (r *Runner) Run(ctx context.Context, paymentID uuid.UUID) (domain.Payment, 
 			case StatusDeclined:
 				return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
 			case StatusUnknown, StatusFailed:
-				if isBankStep(name) && step.ExternalRef != "" {
+				if isBankStep(name) {
 					reconciled, pay, recErr := r.reconcileBankStep(ctx, payment, step)
-					_ = r.steps.Upsert(ctx, reconciled)
-					byName[name] = reconciled
-					payment = pay
-					if recErr != nil {
-						return payment, mapValues(byName), fmt.Errorf("%w: %s: %v", ErrStopped, name, recErr)
-					}
-					if reconciled.Status == StatusDeclined {
-						return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
-					}
-					if reconciled.Status == StatusSucceeded {
-						if name == StepAuthorize {
-							authorizeRef = reconciled.ExternalRef
+					if !errors.Is(recErr, reconciliation.ErrNotFound) {
+						_ = r.steps.Upsert(ctx, reconciled)
+						byName[name] = reconciled
+						payment = pay
+						if recErr != nil {
+							return payment, mapValues(byName), fmt.Errorf("%w: %s: %v", ErrStopped, name, recErr)
 						}
-						continue
+						if reconciled.Status == StatusDeclined {
+							return payment, mapValues(byName), fmt.Errorf("%w: %s declined", ErrStopped, name)
+						}
+						if reconciled.Status == StatusSucceeded {
+							if name == StepAuthorize {
+								authorizeRef = reconciled.ExternalRef
+							}
+							continue
+						}
 					}
 				}
-				// Otherwise retry with the same idempotency key.
+				// The bank has no record of the command. Retry with the same idempotency key.
 			}
 		}
 
@@ -362,12 +365,11 @@ func (r *Runner) runRefund(ctx context.Context, payment domain.Payment, captureR
 }
 
 func (r *Runner) reconcileBankStep(ctx context.Context, payment domain.Payment, step Step) (Step, domain.Payment, error) {
-	opID, err := uuid.Parse(step.ExternalRef)
+	op, err := reconciliation.Lookup(ctx, reconBank{r.bank}, step.ExternalRef, step.IdempotencyKey)
 	if err != nil {
-		return step, payment, fmt.Errorf("%w: invalid external ref", ErrPermanent)
-	}
-	op, err := r.bank.GetOperation(ctx, opID)
-	if err != nil {
+		if errors.Is(err, reconciliation.ErrNotFound) {
+			return step, payment, err
+		}
 		if IsTemporary(err) {
 			step.Detail = err.Error()
 			return step, payment, fmt.Errorf("%w: %v", ErrTemporary, err)
@@ -376,6 +378,7 @@ func (r *Runner) reconcileBankStep(ctx context.Context, payment domain.Payment, 
 		step.Detail = err.Error()
 		return step, payment, fmt.Errorf("%w: %v", ErrPermanent, err)
 	}
+	step.ExternalRef = op.OperationID
 	step.ConfirmedAt = r.now()
 	switch op.Status {
 	case "succeeded":
@@ -409,6 +412,28 @@ func (r *Runner) reconcileBankStep(ctx context.Context, payment domain.Payment, 
 		step.Detail = "bank status " + op.Status
 		return step, payment, fmt.Errorf("%w: unexpected bank status %s", ErrTemporary, op.Status)
 	}
+}
+
+type reconBank struct {
+	inner BankClient
+}
+
+func (b reconBank) GetOperation(ctx context.Context, id uuid.UUID) (reconciliation.Operation, error) {
+	return b.mapOp(b.inner.GetOperation(ctx, id))
+}
+
+func (b reconBank) FindByIdempotencyKey(ctx context.Context, key string) (reconciliation.Operation, error) {
+	return b.mapOp(b.inner.FindByIdempotencyKey(ctx, key))
+}
+
+func (b reconBank) mapOp(op BankOperation, err error) (reconciliation.Operation, error) {
+	if errors.Is(err, ErrBankOperationNotFound) {
+		return reconciliation.Operation{}, reconciliation.ErrNotFound
+	}
+	if err != nil {
+		return reconciliation.Operation{}, err
+	}
+	return reconciliation.Operation{OperationID: op.OperationID, Status: op.Status, Type: op.Type}, nil
 }
 
 func isBankStep(name StepName) bool {

@@ -22,11 +22,11 @@ type ResilientClient struct {
 }
 
 type ResilienceConfig struct {
-	Timeout            time.Duration
-	MaxConcurrent      int64
-	FailureThreshold   int
-	SuccessThreshold   int
-	OpenTimeout        time.Duration
+	Timeout          time.Duration
+	MaxConcurrent    int64
+	FailureThreshold int
+	SuccessThreshold int
+	OpenTimeout      time.Duration
 }
 
 func NewResilientClient(inner saga.BankClient, cfg ResilienceConfig) *ResilientClient {
@@ -84,6 +84,16 @@ func (c *ResilientClient) Refund(ctx context.Context, key string, captureOperati
 	return out, err
 }
 
+func (c *ResilientClient) FindByIdempotencyKey(ctx context.Context, key string) (saga.BankOperation, error) {
+	var out saga.BankOperation
+	err := c.do(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = c.inner.FindByIdempotencyKey(ctx, key)
+		return err
+	})
+	return out, err
+}
+
 func (c *ResilientClient) GetOperation(ctx context.Context, operationID uuid.UUID) (saga.BankOperation, error) {
 	var out saga.BankOperation
 	err := c.do(ctx, func(ctx context.Context) error {
@@ -113,15 +123,20 @@ func (c *ResilientClient) do(ctx context.Context, fn func(context.Context) error
 	defer cancel()
 
 	err := fn(callCtx)
+	if errors.Is(err, saga.ErrBankOperationNotFound) {
+		return err
+	}
 	if err != nil {
 		if isBankTemporary(err) {
 			c.breaker.Failure()
 			if errors.Is(err, saga.ErrTemporary) {
 				return err
 			}
-			return fmt.Errorf("%w: %v", saga.ErrTemporary, err)
+			return fmt.Errorf("%w: %w", saga.ErrTemporary, err)
 		}
-		c.breaker.Failure()
+		// The bank answered with a definitive 4xx. It is reachable, so this
+		// must not open the circuit: only outages and timeouts do.
+		c.breaker.Success()
 		return err
 	}
 	c.breaker.Success()
@@ -138,10 +153,20 @@ func isBankTemporary(err error) bool {
 	if errors.Is(err, saga.ErrTemporary) {
 		return true
 	}
+	var statusErr *StatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.Status >= 500 || statusErr.Status == 408 || statusErr.Status == 429
+	}
 	msg := err.Error()
-	return strings.Contains(msg, "status=503") ||
+	return strings.Contains(msg, "status=500") ||
+		strings.Contains(msg, "status=502") ||
+		strings.Contains(msg, "status=503") ||
+		strings.Contains(msg, "status=504") ||
+		strings.Contains(msg, "status=408") ||
 		strings.Contains(msg, "status=429") ||
 		strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "no such host") ||
 		strings.Contains(msg, "i/o timeout")
 }

@@ -140,3 +140,50 @@ func TestHandleBankWebhookRejectsBadSignature(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestLateAuthorizeWebhookDoesNotRegressCapturedPayment(t *testing.T) {
+	secret := "test-secret"
+	paymentID := uuid.New()
+	opID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
+	step := string(saga.StepCapture)
+	repo := newMemoryRepo()
+	_ = repo.Insert(context.Background(), domain.Payment{
+		ID: paymentID, OrderID: uuid.New(), AmountKopecks: 50_000, Currency: domain.CurrencyRUB,
+		State: domain.StateCaptured, BankAccountID: "acct-demo", IdempotencyKey: "k1", RequestHash: "h",
+		LastConfirmedStep: &step, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	})
+	svc := NewService(repo, nil, nil)
+	steps := &memWebhookSteps{data: map[saga.StepName]saga.Step{
+		saga.StepAuthorize: {
+			PaymentID: paymentID, Step: saga.StepAuthorize, Status: saga.StatusSucceeded,
+			ExternalRef: opID.String(), IdempotencyKey: saga.StepKey(paymentID, saga.StepAuthorize),
+		},
+	}}
+	svc.SetBankWebhook(secret, &memInbox{}, steps)
+
+	body, _ := json.Marshal(map[string]any{
+		"notification_id": opID.String(),
+		"occurred_at":     "2026-12-01T12:00:00Z",
+		"operation": map[string]any{
+			"operation_id":        opID.String(),
+			"account_id":          "acct-demo",
+			"type":                "authorize",
+			"status":              "succeeded",
+			"amount_kopecks":      50000,
+			"currency":            "RUB",
+			"parent_operation_id": nil,
+			"idempotency_key":     saga.StepKey(paymentID, saga.StepAuthorize),
+		},
+	})
+	result, err := svc.HandleBankWebhook(context.Background(), SignBankWebhook(secret, body), body)
+	if err != nil || !result.Accepted {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	payment, _ := repo.GetByID(context.Background(), paymentID)
+	if payment.State != domain.StateCaptured {
+		t.Fatalf("late webhook changed state to %s", payment.State)
+	}
+	if steps.data[saga.StepAuthorize].Status != saga.StatusSucceeded {
+		t.Fatalf("step=%+v", steps.data[saga.StepAuthorize])
+	}
+}

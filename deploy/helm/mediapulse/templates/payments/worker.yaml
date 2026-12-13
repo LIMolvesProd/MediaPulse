@@ -1,0 +1,23 @@
+{{- if and .Values.payments.enabled .Values.payments.worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payments-worker
+  template:
+    metadata:
+      labels:
+        app: payments-worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: {{ .Values.payments.image | quote }}
+          imagePullPolicy: {{ .Values.payments.pullPolicy }}
+          command: ["/app/worker"]
+          {{- include "mediapulse.payments.env" . | nindent 10 }}
+{{- end }}

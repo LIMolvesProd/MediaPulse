@@ -17,6 +17,7 @@ type fakeBank struct {
 	void      StatusFn
 	refund    StatusFn
 	getOp     func(id uuid.UUID) (BankOperation, error)
+	findKey   func(key string) (BankOperation, error)
 }
 
 type StatusFn func(key string) (BankOperation, error)
@@ -44,6 +45,12 @@ func (f *fakeBank) GetOperation(_ context.Context, id uuid.UUID) (BankOperation,
 		return BankOperation{}, errors.New("get operation not configured")
 	}
 	return f.getOp(id)
+}
+func (f *fakeBank) FindByIdempotencyKey(_ context.Context, key string) (BankOperation, error) {
+	if f.findKey == nil {
+		return BankOperation{}, ErrBankOperationNotFound
+	}
+	return f.findKey(key)
 }
 
 type fakePlatform struct {
