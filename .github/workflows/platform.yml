@@ -125,6 +125,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install pinned Docker Compose
+        run: |
+          compose_version=5.8.1
+          compose_checksum=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+          plugin_dir="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+          binary="$RUNNER_TEMP/docker-compose"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/docker/compose/releases/download/v$compose_version/docker-compose-linux-x86_64" \
+            --output "$binary"
+          printf '%s  %s\n' "$compose_checksum" "$binary" | sha256sum --check
+          install -D -m 0755 "$binary" "$plugin_dir/docker-compose"
+          docker compose version
+          actual_version=$(docker compose version --short)
+          test "${actual_version#v}" = "$compose_version"
+
       - name: Validate local Compose configuration
         run: docker compose --env-file .env.example config --quiet
 

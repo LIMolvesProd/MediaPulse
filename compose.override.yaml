@@ -25,7 +25,6 @@ x-platform-dev: &platform-dev
     SOURCE_SIMULATOR_URL: http://simulator:8090
 
 services:
-  # Use the Docker network for the integrated Payments stack.
   postgres:
     ports: !reset []
     volumes:
