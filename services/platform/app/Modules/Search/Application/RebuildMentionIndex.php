@@ -35,19 +35,20 @@ final readonly class RebuildMentionIndex
         $count = 0;
 
         try {
-            DB::table('mentions')->chunkById(500, function (Collection $rows) use ($index, &$count): void {
+            DB::table('mentions')->chunkById(1000, function (Collection $rows) use ($index, &$count): void {
                 $this->index->add($index, $this->documents($rows));
                 $count += $rows->count();
             });
 
-            $oldIndices = $this->index->activeIndices();
+            $oldAliases = $this->index->activeAliases();
         } catch (Throwable $error) {
             rescue(fn () => $this->index->delete($index));
 
             throw $error;
         }
 
-        $this->index->publish($index, $oldIndices);
+        $this->index->publish($index, $oldAliases);
+        $oldIndices = array_unique(array_merge(...array_values($oldAliases)));
         foreach ($oldIndices as $oldIndex) {
             rescue(fn () => $this->index->delete($oldIndex));
         }
