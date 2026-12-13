@@ -65,6 +65,35 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /bank/operations:
+    get:
+      operationId: findBankOperationByIdempotencyKey
+      summary: Read one operation by its idempotency key
+      description: >
+        Status lookup for a command whose HTTP response was lost. A missing key
+        means the bank did not record the command, so the caller may repeat it
+        with the same Idempotency-Key.
+      parameters:
+        - name: idempotency_key
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          example: pay-1-authorize
+      responses:
+        '200':
+          description: The recorded operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /bank/operations/{operation_id}:
     get:
       operationId: getBankOperation

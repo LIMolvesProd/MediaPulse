@@ -45,6 +45,7 @@ func NewServer(port string, logger *slog.Logger, sourcesH *sources.Handlers, ban
 	if bankH != nil {
 		mux.HandleFunc("GET /bank/accounts/{account_id}", bankH.GetAccount)
 		mux.HandleFunc("GET /bank/accounts/{account_id}/operations", bankH.ListOperations)
+		mux.HandleFunc("GET /bank/operations", bankH.GetByIdempotencyKey)
 		mux.HandleFunc("GET /bank/operations/{operation_id}", bankH.GetOperation)
 		mux.HandleFunc("POST /bank/authorize", bankH.Authorize)
 		mux.HandleFunc("POST /bank/capture", bankH.Capture)

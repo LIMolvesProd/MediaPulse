@@ -48,6 +48,20 @@ func (h *Handlers) ListOperations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": dtos})
 }
 
+func (h *Handlers) GetByIdempotencyKey(w http.ResponseWriter, r *http.Request) {
+	key := r.URL.Query().Get("idempotency_key")
+	if key == "" || len(key) > 128 {
+		writeBankErr(w, ErrInvalidRequest)
+		return
+	}
+	op, err := h.svc.GetByIdempotencyKey(r.Context(), key)
+	if err != nil {
+		writeBankErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, op.ToDTO())
+}
+
 func (h *Handlers) GetOperation(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("operation_id"))
 	if err != nil {
@@ -79,7 +93,7 @@ func (h *Handlers) Authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if dropResponse(r) {
-		// Operation is committed; client sees a transport/business failure (4.7).
+		// Operation is committed; client sees a transport/business failure.
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -139,6 +153,10 @@ func (h *Handlers) Void(w http.ResponseWriter, r *http.Request) {
 		writeBankErr(w, err)
 		return
 	}
+	if dropResponse(r) {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusOK, op.ToDTO())
 }
 
@@ -182,6 +200,10 @@ func (h *Handlers) Refund(w http.ResponseWriter, r *http.Request) {
 		writeBankErr(w, err)
 		return
 	}
+	if dropResponse(r) {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusOK, op.ToDTO())
 }
 
@@ -192,7 +214,6 @@ func idempotencyKey(r *http.Request) (string, bool) {
 	}
 	return key, true
 }
-
 
 func dropResponse(r *http.Request) bool {
 	return r.Header.Get("X-Bank-Fault") == "drop_response"

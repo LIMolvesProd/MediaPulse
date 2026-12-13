@@ -1,4 +1,13 @@
 /services/payments/ @LIMolvesProd/maddox-rage
 /deploy/helm/mediapulse/templates/payments/ @LIMolvesProd/maddox-rage
+/deploy/helm/mediapulse/templates/simulator/ @LIMolvesProd/maddox-rage
 /deploy/helm/mediapulse/templates/migrations/payments.yaml @LIMolvesProd/maddox-rage
+/deploy/infrastructure/kafka/ @LIMolvesProd/maddox-rage
+/tools/simulator/ @LIMolvesProd/maddox-rage
+/tests/resilience/ @LIMolvesProd/maddox-rage
+/tests/e2e/ @LIMolvesProd/maddox-rage
+/contracts/openapi/bank.yaml @LIMolvesProd/maddox-rage
+/contracts/openapi/payments.yaml @LIMolvesProd/maddox-rage
+/contracts/events/payments/ @LIMolvesProd/maddox-rage
 /.github/workflows/payments.yml @LIMolvesProd/maddox-rage
+/.github/workflows/simulator.yml @LIMolvesProd/maddox-rage

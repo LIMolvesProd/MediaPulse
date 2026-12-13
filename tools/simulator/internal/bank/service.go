@@ -65,6 +65,11 @@ func (s *Service) GetOperation(ctx context.Context, id uuid.UUID) (Operation, er
 	return op, err
 }
 
+func (s *Service) GetByIdempotencyKey(ctx context.Context, key string) (Operation, error) {
+	op, _, err := s.store.GetOperationByIdempotencyKey(ctx, key)
+	return op, err
+}
+
 func (s *Service) ListOperations(ctx context.Context, accountID string, limit int) ([]Operation, error) {
 	if limit < 1 || limit > 100 {
 		return nil, ErrInvalidRequest

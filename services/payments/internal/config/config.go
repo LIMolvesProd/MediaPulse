@@ -39,7 +39,7 @@ type Config struct {
 	BankCBSuccessThreshold   int           `env:"BANK_CB_SUCCESS_THRESHOLD" envDefault:"2" validate:"min=1"`
 	BankCBOpenTimeout        time.Duration `env:"BANK_CB_OPEN_TIMEOUT" envDefault:"30s"`
 
-	// Worker / outbox / saga recovery (4.2–4.3).
+	// Worker / outbox / saga recovery.
 	WorkerID                 string        `env:"WORKER_ID"`
 	KafkaBrokers             []string      `env:"KAFKA_BROKERS" envSeparator:","`
 	KafkaTopicPaymentEvents  string        `env:"KAFKA_TOPIC_PAYMENT_EVENTS" envDefault:"payments.payment-state-changed"`

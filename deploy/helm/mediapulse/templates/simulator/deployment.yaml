@@ -1,0 +1,76 @@
+{{- if .Values.simulator.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: simulator
+spec:
+  selector:
+    app: simulator
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: simulator
+  template:
+    metadata:
+      labels:
+        app: simulator
+    spec:
+      containers:
+        - name: simulator
+          image: {{ .Values.simulator.image | quote }}
+          imagePullPolicy: {{ .Values.simulator.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8090
+          env:
+            - name: HTTP_PORT
+              value: "8090"
+            - name: LOG_LEVEL
+              value: info
+            - name: DEFAULT_SCENARIO
+              value: ok
+            - name: SCENARIOS_PATH
+              value: /app/scenarios/scenarios.json
+            - name: RUN_MIGRATIONS
+              value: "true"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simulator-config
+                  key: DB_PASSWORD
+            - name: DATABASE_URL
+              value: "postgres://simulator:$(DB_PASSWORD)@postgres:5432/simulator?sslmode=disable"
+            - name: BANK_SEED_ACCOUNT_ID
+              value: acct-demo
+            - name: BANK_SEED_BALANCE_KOPECKS
+              value: "1000000"
+            - name: PAYMENTS_BANK_WEBHOOK_URL
+              value: http://payments:8080/webhooks/bank
+            - name: BANK_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.payments.secretName }}
+                  key: BANK_WEBHOOK_SECRET
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+{{- end }}

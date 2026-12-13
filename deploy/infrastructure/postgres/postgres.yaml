@@ -6,11 +6,14 @@ data:
   create-app-databases.sh: |
     psql --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
       --set=platform_password="$PLATFORM_DB_PASSWORD" \
-      --set=payments_password="$PAYMENTS_DB_PASSWORD" <<'SQL'
+      --set=payments_password="$PAYMENTS_DB_PASSWORD" \
+      --set=simulator_password="$SIMULATOR_DB_PASSWORD" <<'SQL'
     CREATE ROLE platform LOGIN PASSWORD :'platform_password';
     CREATE DATABASE platform OWNER platform;
     CREATE ROLE payments LOGIN PASSWORD :'payments_password';
     CREATE DATABASE payments OWNER payments;
+    CREATE ROLE simulator LOGIN PASSWORD :'simulator_password';
+    CREATE DATABASE simulator OWNER simulator;
     SQL
 ---
 apiVersion: v1
@@ -60,6 +63,11 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: payments-config
+                  key: DB_PASSWORD
+            - name: SIMULATOR_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simulator-config
                   key: DB_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata

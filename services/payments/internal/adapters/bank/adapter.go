@@ -2,6 +2,7 @@ package bank
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -47,6 +48,18 @@ func (a SagaClient) Refund(ctx context.Context, key string, captureOperationID u
 
 func (a SagaClient) GetOperation(ctx context.Context, operationID uuid.UUID) (saga.BankOperation, error) {
 	op, err := a.Client.GetOperation(ctx, operationID)
+	return mapOperation(op, err)
+}
+
+func (a SagaClient) FindByIdempotencyKey(ctx context.Context, key string) (saga.BankOperation, error) {
+	op, err := a.Client.FindByIdempotencyKey(ctx, key)
+	return mapOperation(op, err)
+}
+
+func mapOperation(op Operation, err error) (saga.BankOperation, error) {
+	if errors.Is(err, ErrNotFound) {
+		return saga.BankOperation{}, saga.ErrBankOperationNotFound
+	}
 	if err != nil {
 		return saga.BankOperation{}, err
 	}

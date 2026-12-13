@@ -5,14 +5,20 @@ on:
     branches: [develop, main]
     paths:
       - "services/payments/**"
+      - "contracts/openapi/bank.yaml"
       - "deploy/helm/mediapulse/templates/payments/**"
       - "deploy/helm/mediapulse/templates/migrations/payments.yaml"
       - "deploy/helm/mediapulse/templates/_helpers.tpl"
+      - "tools/simulator/**"
+      - "tests/resilience/**"
       - ".github/workflows/payments.yml"
   push:
     branches: [develop]
     paths:
       - "services/payments/**"
+      - "contracts/openapi/bank.yaml"
+      - "tools/simulator/**"
+      - "tests/resilience/**"
       - ".github/workflows/payments.yml"
 
 defaults:
@@ -32,6 +38,11 @@ jobs:
 
       - name: Unit tests
         run: go test ./...
+
+      - name: Resilience scenarios
+        shell: pwsh
+        working-directory: .
+        run: ./tests/resilience/payments-resilience.ps1
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
