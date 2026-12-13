@@ -160,8 +160,11 @@ jobs:
 
       - name: Check that the worker generates a report
         run: |
-          workspace_id=$(docker compose exec -T platform-db psql -v ON_ERROR_STOP=1 -Atq -U platform -d platform \
-            -c "INSERT INTO workspaces (name) VALUES ('Compose smoke test') RETURNING id")
+          query_platform() {
+            docker compose exec -T platform-db psql -v ON_ERROR_STOP=1 -Atq -U platform -d platform -c "$1"
+          }
+
+          workspace_id=$(query_platform "INSERT INTO workspaces (name) VALUES ('Compose smoke test') RETURNING id")
           if [[ ! "$workspace_id" =~ ^[0-9]+$ ]]; then
             echo "Could not create the smoke test workspace."
             exit 1
@@ -170,17 +173,23 @@ jobs:
           docker compose exec -T platform php artisan reports:generate "$workspace_id"
 
           for attempt in {1..30}; do
-            status=$(docker compose exec -T platform-db psql -v ON_ERROR_STOP=1 -Atq -U platform -d platform \
-              -c "SELECT status FROM report_snapshots WHERE workspace_id = $workspace_id")
+            report=$(query_platform "SELECT status, id, export_key FROM report_snapshots WHERE workspace_id = $workspace_id")
+            IFS='|' read -r status report_id export_key <<< "$report"
             case "$status" in
-              ready) exit 0 ;;
-              failed) break ;;
+              ready|failed) break ;;
             esac
             sleep 2
           done
 
-          echo "Expected a ready report, got '${status:-missing}'."
-          exit 1
+          if [[ "$status" != ready ]]; then
+            echo "Expected a ready report, got '${status:-missing}'."
+            exit 1
+          fi
+
+          for format in html csv; do
+            file="storage/app/private/reports/$report_id/$export_key/report.$format"
+            docker compose exec -T --user www-data platform cat "$file" > /dev/null
+          done
 
       - name: Show Compose diagnostics
         if: failure() && steps.production.outcome == 'success'

@@ -7,7 +7,7 @@ x-platform: &platform
     APP_KEY: "${PLATFORM_APP_KEY:?Set PLATFORM_APP_KEY}"
     APP_ENV: production
     APP_DEBUG: "false"
-    APP_URL: "${PLATFORM_PROD_URL:-${PLATFORM_APP_URL:-http://localhost:8080}}"
+    APP_URL: "${PLATFORM_PROD_URL:-${PLATFORM_APP_URL:-http://localhost:${PLATFORM_HTTP_PORT:-8080}}}"
     SESSION_SECURE_COOKIE: "true"
     LOG_CHANNEL: stderr
     DB_CONNECTION: pgsql
