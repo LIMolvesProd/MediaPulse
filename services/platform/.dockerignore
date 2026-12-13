@@ -4,7 +4,7 @@
 .idea
 node_modules
 vendor
-tests
+storage/app/private/reports/*
 database/*.sqlite*
 bootstrap/cache/*.php
 storage/logs/*.log

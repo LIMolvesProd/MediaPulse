@@ -5,6 +5,12 @@ on:
     branches: [develop, main]
     paths:
       - '.github/workflows/platform.yml'
+      - '.env.example'
+      - '.env.prod.example'
+      - 'compose.yaml'
+      - 'compose.override.yaml'
+      - 'compose.prod.yaml'
+      - 'services/payments/docker-compose.yml'
       - 'services/platform/**'
 
 permissions:
@@ -109,6 +115,9 @@ jobs:
     name: Docker build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
 
     steps:
       - name: Check out the repository
@@ -116,5 +125,93 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build the Platform image
-        run: docker build --tag mediapulse-platform:ci .
+      - name: Install pinned Docker Compose
+        run: |
+          compose_version=5.8.1
+          compose_checksum=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+          plugin_dir="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+          binary="$RUNNER_TEMP/docker-compose"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/docker/compose/releases/download/v$compose_version/docker-compose-linux-x86_64" \
+            --output "$binary"
+          printf '%s  %s\n' "$compose_checksum" "$binary" | sha256sum --check
+          install -D -m 0755 "$binary" "$plugin_dir/docker-compose"
+          docker compose version
+          actual_version=$(docker compose version --short)
+          test "${actual_version#v}" = "$compose_version"
+
+      - name: Validate local Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Configure an isolated production smoke test
+        id: production
+        run: |
+          app_key=$(openssl rand -base64 32)
+          db_password=$(openssl rand -hex 16)
+          rabbitmq_password=$(openssl rand -hex 16)
+          {
+            echo "COMPOSE_FILE=compose.yaml:compose.prod.yaml"
+            echo "COMPOSE_ENV_FILES=.env.prod.example"
+            echo "COMPOSE_PROJECT_NAME=mediapulse-ci"
+            echo "PLATFORM_HTTP_PORT=18080"
+            echo "PLATFORM_APP_KEY=base64:$app_key"
+            echo "PLATFORM_DB_PASSWORD=$db_password"
+            echo "PLATFORM_RABBITMQ_PASSWORD=$rabbitmq_password"
+          } >> "$GITHUB_ENV"
+
+      - name: Validate production Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build the production Platform image
+        run: docker compose build platform
+
+      - name: Run migrations and check Platform health
+        run: |
+          docker compose up --wait --wait-timeout 120 --no-build platform platform-worker platform-outbox
+          http_status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
+            "http://127.0.0.1:$PLATFORM_HTTP_PORT/up")
+          echo "Platform /up returned HTTP $http_status."
+          test "$http_status" = 200
+
+      - name: Check that the worker generates a report
+        run: |
+          query_platform() {
+            docker compose exec -T platform-db psql -v ON_ERROR_STOP=1 -Atq -U platform -d platform -c "$1"
+          }
+
+          workspace_id=$(query_platform "INSERT INTO workspaces (name) VALUES ('Compose smoke test') RETURNING id")
+          if [[ ! "$workspace_id" =~ ^[0-9]+$ ]]; then
+            echo "Could not create the smoke test workspace."
+            exit 1
+          fi
+
+          docker compose exec -T platform php artisan reports:generate "$workspace_id"
+
+          for attempt in {1..30}; do
+            report=$(query_platform "SELECT status, id, export_key FROM report_snapshots WHERE workspace_id = $workspace_id")
+            IFS='|' read -r status report_id export_key <<< "$report"
+            case "$status" in
+              ready|failed) break ;;
+            esac
+            sleep 2
+          done
+
+          if [[ "$status" != ready ]]; then
+            echo "Expected a ready report, got '${status:-missing}'."
+            exit 1
+          fi
+
+          for format in html csv; do
+            file="storage/app/private/reports/$report_id/$export_key/report.$format"
+            docker compose exec -T --user www-data platform cat "$file" > /dev/null
+          done
+
+      - name: Show Compose diagnostics
+        if: failure() && steps.production.outcome == 'success'
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail 80
+
+      - name: Remove smoke test containers and volumes
+        if: always() && steps.production.outcome == 'success'
+        run: docker compose down --volumes --timeout 5

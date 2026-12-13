@@ -1,0 +1,23 @@
+name: mediapulse-prod
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  platform:
+    <<: *restart
+    environment:
+      APP_URL: "${PLATFORM_PROD_URL:?Set PLATFORM_PROD_URL in .env.prod}"
+      TRUSTED_PROXIES: "${PLATFORM_TRUSTED_PROXIES:-}"
+  platform-worker:
+    <<: *restart
+  platform-outbox:
+    <<: *restart
+  platform-payment-inbox:
+    <<: *restart
+  platform-db:
+    <<: *restart
+  rabbitmq:
+    <<: *restart
+  elasticsearch:
+    <<: *restart
