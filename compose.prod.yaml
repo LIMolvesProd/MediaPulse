@@ -11,6 +11,10 @@ services:
       TRUSTED_PROXIES: "${PLATFORM_TRUSTED_PROXIES:-}"
   platform-worker:
     <<: *restart
+  platform-worker-light:
+    <<: *restart
+  platform-worker-heavy:
+    <<: *restart
   platform-outbox:
     <<: *restart
   platform-payment-inbox:

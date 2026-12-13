@@ -6,18 +6,15 @@ namespace App\Modules\Messaging\Application;
 
 use App\Modules\Reporting\Application\ReportQuota;
 use App\Modules\Reporting\Domain\ReportStatus;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use LogicException;
 use stdClass;
 
 final class JobOutbox
 {
-    public static function queue(): string
-    {
-        return config('queue.connections.rabbitmq.queue').'.reliable';
-    }
-
     public function report(int $workspaceId, string $reportId): void
     {
         $this->insert($workspaceId, 'report', $reportId, null);
@@ -38,7 +35,18 @@ final class JobOutbox
             }
 
             // This row represents an already committed request. Wait for the broker inside this transaction.
-            Queue::connection('rabbitmq')->pushOn(self::queue(), (new RunPlatformJob($row->id))->beforeCommit());
+            $lane = match ($row->kind) {
+                'sync' => PlatformJobQueues::SHARED,
+                'report' => DB::table('report_snapshots')
+                    ->where('id', $row->report_id)
+                    ->where('workspace_id', $row->workspace_id)
+                    ->whereNotNull('report_day')
+                    ->where(static fn (Builder $query): Builder => $query->whereNull('report_end_day')
+                        ->orWhereColumn('report_day', 'report_end_day'))
+                    ->exists() ? PlatformJobQueues::LIGHT : PlatformJobQueues::HEAVY,
+                default => throw new LogicException('Unknown Platform outbox job.'),
+            };
+            Queue::connection('rabbitmq')->pushOn(PlatformJobQueues::name($lane), (new RunPlatformJob($row->id))->beforeCommit());
             DB::table('job_outbox')->where('id', $row->id)->update(['published_at' => now()]);
 
             return true;

@@ -77,6 +77,64 @@ final class WorkspaceReportsTest extends TestCase
         $this->assertDatabaseCount('job_outbox', 0);
     }
 
+    public function test_a_member_can_select_the_daily_report_from_the_reports_page(): void
+    {
+        $user = User::factory()->create();
+        $workspace = Workspace::create(['name' => 'Newsroom']);
+        $workspace->members()->attach($user);
+        $url = "/workspaces/{$workspace->id}/reports";
+
+        $this->actingAs($user)->postJson($url, ['period' => 'week'])
+            ->assertUnprocessable()->assertJsonValidationErrors('period');
+        $this->assertDatabaseCount('report_snapshots', 0);
+
+        $this->post($url, ['period' => 'daily'])->assertRedirect($url);
+        $day = now('UTC')->toDateString();
+        $this->assertDatabaseHas('report_snapshots', ['workspace_id' => $workspace->id, 'report_day' => $day]);
+        $this->get($url)->assertOk()->assertSee($day.' (UTC)');
+    }
+
+    public function test_a_member_can_select_a_date_range_and_both_dates_are_included(): void
+    {
+        $user = User::factory()->create();
+        $workspace = Workspace::create(['name' => 'Newsroom']);
+        $workspace->members()->attach($user);
+        $url = "/workspaces/{$workspace->id}/reports";
+        $this->actingAs($user)->postJson($url, ['period' => 'range', 'from' => '2026-12-11', 'to' => '2026-12-10'])
+            ->assertUnprocessable()->assertJsonValidationErrors('to');
+        $this->assertDatabaseCount('report_snapshots', 0);
+
+        foreach (['2026-10-31 23:59:59.999999+00', '2026-11-01 00:00:00.000000+00', '2026-12-10 23:59:59.999999+00', '2026-12-11 00:00:00.000000+00'] as $i => $date) {
+            DB::table('mentions')->insert([
+                'workspace_id' => $workspace->id,
+                'source_key' => 'paged',
+                'external_id' => "range-{$i}",
+                'version' => 1,
+                'published_at' => $date,
+                'text' => 'Boundary publication',
+            ]);
+        }
+
+        Storage::fake('reports');
+        Queue::fake();
+        $this->post($url, ['period' => 'range', 'from' => '2026-11-01', 'to' => '2026-12-10'])->assertRedirect($url);
+        $this->post($url, ['period' => 'range', 'from' => '2026-11-01', 'to' => '2026-11-01'])->assertRedirect($url);
+        $ids = DB::table('job_outbox')->join('report_snapshots', 'job_outbox.report_id', '=', 'report_snapshots.id')
+            ->pluck('job_outbox.id', 'report_snapshots.report_end_day');
+        $this->artisan('jobs:publish-outbox', ['--once' => true])->assertSuccessful();
+        Queue::assertPushedOn('platform.heavy', RunPlatformJob::class, static fn (RunPlatformJob $job): bool => $job->outboxId === $ids['2026-12-10']);
+        Queue::assertPushedOn('platform.light', RunPlatformJob::class, static fn (RunPlatformJob $job): bool => $job->outboxId === $ids['2026-11-01']);
+
+        foreach ($ids as $id) {
+            (new RunPlatformJob($id))->handle(app(ReportExports::class), app(SyncMentions::class));
+        }
+
+        $summaries = DB::table('report_snapshots')->pluck('summary', 'report_end_day');
+        self::assertSame(2, json_decode($summaries['2026-12-10'], true, flags: JSON_THROW_ON_ERROR)['total_mentions']);
+        self::assertSame(1, json_decode($summaries['2026-11-01'], true, flags: JSON_THROW_ON_ERROR)['total_mentions']);
+        $this->get($url)->assertOk()->assertSee('2026-11-01 — 2026-12-10 (UTC)');
+    }
+
     public function test_a_preexisting_summary_can_be_downloaded_and_its_source_is_escaped(): void
     {
         $member = User::factory()->create();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Modules\Messaging\Application\JobOutbox;
+use App\Modules\Messaging\Application\PlatformJobQueues;
 use App\Modules\Messaging\Application\RunPlatformJob;
 use App\Modules\Messaging\Infrastructure\ConfirmedRabbitQueue;
 use App\Modules\Reporting\Application\ReportQuota;
@@ -27,10 +28,15 @@ final class ReplayDeadLetterJob extends Command
             throw new RuntimeException('The Platform RabbitMQ driver is required.');
         }
 
-        $deadLetter = JobOutbox::queue().'.failed';
-        $queue->declareQueue($deadLetter);
-        $channel = $queue->getChannel();
-        $message = $channel->basic_get($deadLetter, false);
+        foreach (PlatformJobQueues::reliable() as $name) {
+            $deadLetter = $name.'.failed';
+            $queue->declareQueue($deadLetter);
+            $message = $queue->getChannel()->basic_get($deadLetter, false);
+            if ($message !== null) {
+                break;
+            }
+        }
+
         if ($message === null) {
             $this->info('No failed Platform jobs.');
 

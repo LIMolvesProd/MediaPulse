@@ -167,7 +167,7 @@ jobs:
 
       - name: Run migrations and check Platform health
         run: |
-          docker compose up --wait --wait-timeout 120 --no-build platform platform-worker platform-outbox
+          docker compose up --wait --wait-timeout 120 --no-build platform platform-worker-light platform-worker-heavy platform-outbox
           http_status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
             "http://127.0.0.1:$PLATFORM_HTTP_PORT/up")
           echo "Platform /up returned HTTP $http_status."

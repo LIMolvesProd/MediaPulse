@@ -24,7 +24,17 @@ spec:
           persistentVolumeClaim:
             claimName: platform-reports
       containers:
-        - name: worker
+        {{- range $lane := list "light" "heavy" }}
+        - name: worker-{{ $lane }}
+          image: {{ $.Values.platform.image | quote }}
+          imagePullPolicy: {{ $.Values.platform.pullPolicy }}
+          volumeMounts:
+            - name: reports
+              mountPath: /var/www/html/storage/app/private/reports
+          command: ["php", "artisan", "jobs:work", {{ $lane | quote }}]
+          {{- include "mediapulse.platform.env" $ | nindent 10 }}
+        {{- end }}
+        - name: worker-sync
           image: {{ .Values.platform.image | quote }}
           imagePullPolicy: {{ .Values.platform.pullPolicy }}
           volumeMounts:

@@ -25,6 +25,19 @@ x-platform: &platform
     SOURCE_SIMULATOR_URL: "${SOURCE_SIMULATOR_URL:-}"
   networks: [default, search]
 
+x-platform-worker: &platform-worker
+  <<: *platform
+  user: www-data
+  stop_signal: SIGTERM
+  stop_grace_period: 130s
+  volumes:
+    - reports:/var/www/html/storage/app/private/reports
+  depends_on: &worker-dependencies
+    platform-migrate:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+
 services:
   platform-db:
     image: postgres:17.12-bookworm
@@ -95,18 +108,16 @@ services:
       retries: 20
 
   platform-worker:
-    <<: *platform
-    user: www-data
+    <<: *platform-worker
     command: ["php", "artisan", "queue:work", "rabbitmq", "--queue=platform.reliable,platform", "--sleep=1", "--tries=3", "--timeout=120"]
-    stop_signal: SIGTERM
-    stop_grace_period: 130s
-    volumes:
-      - reports:/var/www/html/storage/app/private/reports
-    depends_on: &worker-dependencies
-      platform-migrate:
-        condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+
+  platform-worker-light:
+    <<: *platform-worker
+    command: ["php", "artisan", "jobs:work", "light"]
+
+  platform-worker-heavy:
+    <<: *platform-worker
+    command: ["php", "artisan", "jobs:work", "heavy"]
 
   platform-outbox:
     <<: *platform
