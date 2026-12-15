@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Application;
 
 use App\Modules\Reporting\Domain\ReportStatus;
-use DateTimeImmutable;
-use DateTimeZone;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
@@ -134,22 +132,7 @@ final class GenerateReportJob implements ShouldQueue
     /** @return array{total_mentions: int, by_source: array<string, int>} */
     private function countMentions(Connection $database, ?string $firstDay, ?string $lastDay): array
     {
-        $query = $database->table('mentions')->where('workspace_id', $this->workspaceId);
-        if ($firstDay !== null) {
-            $utc = new DateTimeZone('UTC');
-            $start = new DateTimeImmutable($firstDay, $utc);
-            $end = (new DateTimeImmutable($lastDay ?? $firstDay, $utc))->modify('+1 day');
-            $format = $database->getDriverName() === 'pgsql' ? 'Y-m-d H:i:sP' : 'Y-m-d H:i:s';
-            $query->where('published_at', '>=', $start->format($format))
-                ->where('published_at', '<', $end->format($format));
-        }
-
-        $counts = $query->selectRaw('source_key, count(*) as total')
-            ->groupBy('source_key')
-            ->orderBy('source_key')
-            ->pluck('total', 'source_key')
-            ->map(static fn (mixed $count): int => (int) $count)
-            ->all();
+        $counts = ReportMentionCounts::forReport($database, $this->workspaceId, $firstDay, $lastDay);
 
         return ['total_mentions' => array_sum($counts), 'by_source' => $counts];
     }
