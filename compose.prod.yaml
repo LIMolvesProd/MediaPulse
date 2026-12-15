@@ -17,6 +17,8 @@ services:
     <<: *restart
   platform-outbox:
     <<: *restart
+  platform-scheduler:
+    <<: *restart
   platform-payment-inbox:
     <<: *restart
   platform-db:

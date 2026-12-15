@@ -30,7 +30,7 @@ final class PublishJobOutbox extends Command
                 break;
             }
 
-            sleep(1);
+            usleep(250_000);
         }
 
         return self::SUCCESS;

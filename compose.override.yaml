@@ -87,6 +87,8 @@ services:
     <<: *platform-dev-worker
   platform-outbox:
     <<: *platform-dev-worker
+  platform-scheduler:
+    <<: *platform-dev-worker
   platform-payment-inbox:
     <<: *platform-dev
     profiles: !reset []

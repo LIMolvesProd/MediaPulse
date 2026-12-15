@@ -50,4 +50,9 @@ spec:
           imagePullPolicy: {{ .Values.platform.pullPolicy | quote }}
           command: ["php", "artisan", "jobs:publish-outbox"]
           {{- include "mediapulse.platform.env" . | nindent 10 }}
+        - name: scheduler
+          image: {{ .Values.platform.image | quote }}
+          imagePullPolicy: {{ .Values.platform.pullPolicy | quote }}
+          command: ["php", "artisan", "schedule:work"]
+          {{- include "mediapulse.platform.env" . | nindent 10 }}
 {{- end }}
